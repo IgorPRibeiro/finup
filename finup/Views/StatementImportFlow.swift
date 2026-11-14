@@ -34,6 +34,8 @@ final class StatementImportFlow {
     @ObservationIgnored private let importer: TransactionImporter
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Progress from an earlier step can arrive late; it is dropped.
+    @ObservationIgnored private var generation = 0
 
     init(importer: TransactionImporter, fileURL: URL) {
         self.importer = importer
@@ -82,6 +84,13 @@ final class StatementImportFlow {
         guard !typed.isEmpty else { return nil }
         return knownAccounts.lazy.map(\.bankName)
             .first { $0 != typed && $0.compare(typed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+    }
+
+    /// Known accounts whose label mentions the file's account number. Only
+    /// offered: the same last four digits can exist at another bank.
+    var fileAccountCandidates: [KnownAccount] {
+        guard let suffix = fileAccountSuffix else { return [] }
+        return knownAccounts.filter { $0.accountLabel?.contains(suffix) == true }
     }
 
     func use(_ account: KnownAccount) {
@@ -150,16 +159,13 @@ final class StatementImportFlow {
                 .sorted { ($0.bankName, $0.accountLabel ?? "") < ($1.bankName, $1.accountLabel ?? "") }
             let probe = try await flow.importer.preview(fileURL: fileURL, bankName: "", accountLabel: nil, progress: flow.progress)
             flow.fileAccount = probe.sourceAccount
-            if flow.trimmedBank.isEmpty, let suffix = flow.fileAccountSuffix,
-               let match = flow.knownAccounts.first(where: { $0.accountLabel?.contains(suffix) == true }) {
-                flow.use(match)
-            }
             flow.phase = .form
         }
     }
 
     private func run(from stage: ImportStage, _ work: @escaping @MainActor (StatementImportFlow) async throws -> Void) {
         guard task == nil else { return }
+        generation += 1
         phase = .working(stage)
         task = Task { [weak self] in
             guard let self else { return }
@@ -174,9 +180,11 @@ final class StatementImportFlow {
 
     /// Called off the main thread by the importer.
     private var progress: TransactionImporter.Progress {
-        { [weak self] stage in
+        let current = generation
+        return { [weak self] stage in
             Task { @MainActor in
-                guard let self, case .working = self.phase else { return }
+                guard let self, self.generation == current, case .working(let shown) = self.phase else { return }
+                if case .saving(let old) = shown, case .saving(let new) = stage, new < old { return }
                 self.phase = .working(stage)
             }
         }
