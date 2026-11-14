@@ -6,8 +6,24 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		4F9C0AEEBE006BECEAE1E0D3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AE3EC11F39D8B9C68150E4AE /* Foundation.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		F032B27BD9F1B938CA54C871 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA49325C2E08B19600A4B892 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA4932632E08B19600A4B892;
+			remoteInfo = finup;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		9BF97133DC0719A1F22CFCFB /* finupTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = finupTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA4932642E08B19600A4B892 /* finup.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = finup.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AE3EC11F39D8B9C68150E4AE /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -21,6 +37,13 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		71AFA5E2B3C89B2926AC7243 /* finupTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			path = finupTests;
+			sourceTree = "<group>";
+		};
 		AA4932662E08B19600A4B892 /* finup */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -39,14 +62,32 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B9D69E86C758DCF5F7B930F3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4F9C0AEEBE006BECEAE1E0D3 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		71E011539DF566BD50AC0D8D /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				AE3EC11F39D8B9C68150E4AE /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
 		AA49325B2E08B19600A4B892 = {
 			isa = PBXGroup;
 			children = (
 				AA4932662E08B19600A4B892 /* finup */,
 				AA4932652E08B19600A4B892 /* Products */,
+				71AFA5E2B3C89B2926AC7243 /* finupTests */,
+				C9A2827C52BD6605DC9A8677 /* Frameworks */,
 			);
 			sourceTree = "<group>";
 		};
@@ -54,13 +95,43 @@
 			isa = PBXGroup;
 			children = (
 				AA4932642E08B19600A4B892 /* finup.app */,
+				9BF97133DC0719A1F22CFCFB /* finupTests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		C9A2827C52BD6605DC9A8677 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				71E011539DF566BD50AC0D8D /* iOS */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		6216CB3DDA646F61E57A0807 /* finupTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 15BCCF8206B7F3F6EAC74614 /* Build configuration list for PBXNativeTarget "finupTests" */;
+			buildPhases = (
+				020F84513A54D33EA93EE6DA /* Sources */,
+				B9D69E86C758DCF5F7B930F3 /* Frameworks */,
+				2AA06FB8C4A4EE4E7076AF89 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A20FC7F4B3E5FD53918089CC /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				71AFA5E2B3C89B2926AC7243 /* finupTests */,
+			);
+			name = finupTests;
+			productName = finupTests;
+			productReference = 9BF97133DC0719A1F22CFCFB /* finupTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		AA4932632E08B19600A4B892 /* finup */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = AA49327A2E08B19700A4B892 /* Build configuration list for PBXNativeTarget "finup" */;
@@ -77,8 +148,6 @@
 				AA4932662E08B19600A4B892 /* finup */,
 			);
 			name = finup;
-			packageProductDependencies = (
-			);
 			productName = finup;
 			productReference = AA4932642E08B19600A4B892 /* finup.app */;
 			productType = "com.apple.product-type.application";
@@ -113,11 +182,19 @@
 			projectRoot = "";
 			targets = (
 				AA4932632E08B19600A4B892 /* finup */,
+				6216CB3DDA646F61E57A0807 /* finupTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		2AA06FB8C4A4EE4E7076AF89 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		AA4932622E08B19600A4B892 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -128,6 +205,13 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		020F84513A54D33EA93EE6DA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		AA4932602E08B19600A4B892 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -137,7 +221,35 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		A20FC7F4B3E5FD53918089CC /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = finup;
+			target = AA4932632E08B19600A4B892 /* finup */;
+			targetProxy = F032B27BD9F1B938CA54C871 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		604A2E4766E546FE01F4619F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = Y78QYU9QH3;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.igorpr.finupTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/finup.app/finup";
+				TEST_TARGET_NAME = finup;
+			};
+			name = Debug;
+		};
 		AA49327B2E08B19700A4B892 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -315,9 +427,38 @@
 			};
 			name = Release;
 		};
+		AE95C0B71FCAD991330C98B2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = Y78QYU9QH3;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.igorpr.finupTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/finup.app/finup";
+				TEST_TARGET_NAME = finup;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		15BCCF8206B7F3F6EAC74614 /* Build configuration list for PBXNativeTarget "finupTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AE95C0B71FCAD991330C98B2 /* Release */,
+				604A2E4766E546FE01F4619F /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		AA49325F2E08B19600A4B892 /* Build configuration list for PBXProject "finup" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
