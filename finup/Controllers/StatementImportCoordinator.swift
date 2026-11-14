@@ -71,7 +71,7 @@ final class StatementImportCoordinator: NSObject {
 
     /// Copies left behind if the app died mid-import: `asCopy` puts them in
     /// `tmp/<bundle id>-Inbox`. Only those and QA copies; tmp holds other files.
-    private static func removeLeftoverCopies() {
+    static func removeLeftoverCopies() {
         let fileManager = FileManager.default
         let tmp = fileManager.temporaryDirectory
         for url in (try? fileManager.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? []
