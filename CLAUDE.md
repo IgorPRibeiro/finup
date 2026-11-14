@@ -30,7 +30,7 @@ xcodebuild test -project finup.xcodeproj -scheme finup \
 
 ## Simulador (QA)
 
-Build com `PRODUCT_BUNDLE_IDENTIFIER=com.igorpr.finup.qa`; launch argument `-seedDemoData` (só DEBUG, `finup/Persistence/DemoData.swift`) importa 6 meses sintéticos pelo importador CSV real. No Maestri, relançar via `maestri portal launch` para os toques funcionarem.
+Scheme compartilhado `finup QA` (configuração QA: bundle `com.igorpr.finup.qa`, DEBUG, já passa `-seedDemoData`). O seed (`finup/Persistence/DemoData.swift`) só roda em bundle `.qa` e importa 6 meses sintéticos pelo importador CSV real. No Maestri, relançar via `maestri portal launch` para os toques funcionarem.
 
 ## Limitações conhecidas
 
