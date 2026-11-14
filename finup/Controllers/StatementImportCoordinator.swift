@@ -25,6 +25,11 @@ final class StatementImportCoordinator: NSObject {
     }
 
     func start() {
+        PersistenceController.shared.loadStores()
+        guard PersistenceController.shared.loadError == nil else {
+            showAlert(title: "Não foi possível importar", message: Self.describe(StatementImportError.storeUnavailable))
+            return
+        }
         let alert = UIAlertController(
             title: "Importar extrato",
             message: "Informe o banco e a conta ou cartão deste extrato.",
@@ -194,6 +199,8 @@ final class StatementImportCoordinator: NSObject {
             return "O arquivo tem lançamentos de mais de uma conta. Exporte um extrato por conta."
         case .noMonth:
             return "Não foi possível identificar o mês do extrato."
+        case .storeUnavailable:
+            return "Os dados do app ainda não estão disponíveis. Desbloqueie o aparelho e tente de novo."
         }
     }
 }

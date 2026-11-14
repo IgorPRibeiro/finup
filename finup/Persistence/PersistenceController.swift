@@ -78,7 +78,11 @@ final class PersistenceController {
         for suffix in ["", "-wal", "-shm"] {
             let path = url.path + suffix
             guard FileManager.default.fileExists(atPath: path) else { continue }
-            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: path)
+            do {
+                try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: path)
+            } catch {
+                logger.error("Não foi possível proteger \(suffix.isEmpty ? "o store" : suffix, privacy: .public): \((error as NSError).code, privacy: .public)")
+            }
         }
     }
 

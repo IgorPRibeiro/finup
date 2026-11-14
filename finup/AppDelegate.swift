@@ -17,6 +17,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         #if DEBUG
         Task { await DemoData.seedIfRequested(into: PersistenceController.shared) }
         #endif
+        // A protected store cannot open before the first unlock (e.g. prewarm): retry once data is available.
+        NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { _ in
+            let persistence = PersistenceController.shared
+            guard persistence.loadError != nil else { return }
+            persistence.loadStores()
+            if persistence.loadError == nil {
+                NotificationCenter.default.post(name: .init("StatementImported"), object: nil)
+            }
+        }
         return true
     }
 

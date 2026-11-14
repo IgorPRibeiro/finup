@@ -20,8 +20,11 @@ struct OFXStatementParser: StatementParser {
             throw StatementImportError.emptyFile
         }
 
-        // CURDEF is the statement default; CURSYM appears inside CURRENCY/ORIGCURRENCY of single movements.
-        for currency in Self.values(for: "CURDEF", in: text) + Self.values(for: "CURSYM", in: text)
+        // CURDEF is the statement default and CURRENCY/CURSYM a movement whose
+        // TRNAMT is in another currency. ORIGCURRENCY only records the original
+        // currency of an amount already converted to BRL, so it is allowed.
+        let checked = Self.removingAggregates("ORIGCURRENCY", from: text)
+        for currency in Self.values(for: "CURDEF", in: checked) + Self.values(for: "CURSYM", in: checked)
         where currency.uppercased() != "BRL" {
             throw StatementImportError.unsupportedCurrency(String(currency.uppercased().prefix(3)))
         }
@@ -74,12 +77,39 @@ struct OFXStatementParser: StatementParser {
 
     /// One account per file: a statement mixing accounts would merge their
     /// movements under the single bank/account the user picked.
+    /// Only `BANKACCTFROM`/`CCACCTFROM` identify the statement's account;
+    /// `BANKACCTTO`/`CCACCTTO` inside a transfer are the other side.
     private static func account(in text: String) throws -> StatementAccount? {
-        let accountIDs = Set(values(for: "ACCTID", in: text))
-        let bankIDs = Set(values(for: "BANKID", in: text))
-        guard accountIDs.count <= 1, bankIDs.count <= 1 else { throw StatementImportError.multipleAccounts }
-        guard let accountID = accountIDs.first else { return nil }
-        return StatementAccount(bankID: bankIDs.first, branchID: values(for: "BRANCHID", in: text).first, accountID: accountID)
+        let accounts = (aggregates("BANKACCTFROM", in: text) + aggregates("CCACCTFROM", in: text)).compactMap { block in
+            value(for: "ACCTID", in: block).map {
+                StatementAccount(bankID: value(for: "BANKID", in: block), branchID: value(for: "BRANCHID", in: block), accountID: $0)
+            }
+        }
+        guard Set(accounts.map { [$0.bankID ?? "", $0.accountID] }).count <= 1 else {
+            throw StatementImportError.multipleAccounts
+        }
+        return accounts.first
+    }
+
+    /// Contents of each `<TAG>…</TAG>` aggregate (aggregates are closed in OFX).
+    private static func aggregates(_ tag: String, in text: String) -> [String] {
+        var results: [String] = []
+        var searchStart = text.startIndex
+        while let open = text.range(of: "<\(tag)>", options: .caseInsensitive, range: searchStart..<text.endIndex),
+              let close = text.range(of: "</\(tag)>", options: .caseInsensitive, range: open.upperBound..<text.endIndex) {
+            results.append(String(text[open.upperBound..<close.lowerBound]))
+            searchStart = close.upperBound
+        }
+        return results
+    }
+
+    private static func removingAggregates(_ tag: String, from text: String) -> String {
+        var result = text
+        while let open = result.range(of: "<\(tag)>", options: .caseInsensitive),
+              let close = result.range(of: "</\(tag)>", options: .caseInsensitive, range: open.upperBound..<result.endIndex) {
+            result.removeSubrange(open.lowerBound..<close.upperBound)
+        }
+        return result
     }
 
     /// `CHARSET:1252` / `ENCODING:UTF-8` from the SGML header (plain ASCII, before `<OFX>`).

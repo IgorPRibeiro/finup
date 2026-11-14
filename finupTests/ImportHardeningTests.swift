@@ -199,6 +199,51 @@ final class ImportHardeningTests: XCTestCase {
         XCTAssertEqual(keys, [storedKey], "the stored key is never rewritten")
     }
 
+    // MARK: review follow-ups
+
+    func testTransferCounterpartAccountIsNotASecondAccount() throws {
+        let account = "<BANKACCTFROM><BANKID>0341<ACCTID>98765-4</BANKACCTFROM>\n"
+        let transfer = ofxTransaction(extra: "<BANKACCTTO><BANKID>0001<ACCTID>11111-1</BANKACCTTO>\n")
+        XCTAssertEqual(try OFXStatementParser().parse(data: ofx(account + transfer)).account?.accountID, "98765-4")
+    }
+
+    func testOriginalCurrencyOfConvertedPurchaseIsAccepted() throws {
+        let purchase = ofxTransaction(extra: "<ORIGCURRENCY><CURRATE>5.1<CURSYM>USD</ORIGCURRENCY>\n")
+        XCTAssertEqual(try OFXStatementParser().parse(data: ofx(purchase)).transactions.count, 1)
+    }
+
+    func testSemicolonIsDetectedAfterLeadingBlankLines() throws {
+        let data = Data("\n  \nData;Descrição;Valor\n05/02/2026;Loja;-1,00".utf8)
+        XCTAssertEqual(try CSVStatementParser().parse(data: data).transactions.count, 1)
+    }
+
+    func testRowStoredWithBuggyYear0025IsStillADuplicate() async throws {
+        // The old parser stored "05/02/25" as 0025-02-05; that key must keep matching.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let buggyDate = calendar.date(from: DateComponents(year: 25, month: 2, day: 5))!
+        let key = DedupeKey.make(bankName: "B", accountLabel: "c", date: buggyDate, amount: -1, description: "Loja", externalIdentifier: nil)
+        let context = persistence.container.viewContext
+        let old = ImportedTransaction(context: context)
+        old.id = UUID(); old.date = buggyDate; old.amount = -1; old.transactionDescription = "Loja"; old.bankName = "B"
+        old.accountLabel = "c"; old.dedupeKey = key; old.importBatchID = UUID(); old.createdAt = Date()
+        XCTAssertNil(persistence.saveContext())
+
+        let again = try await importer.preview(data: csv("05/02/25;Loja;-1,00"), parser: CSVStatementParser(), bankName: "B", accountLabel: "c")
+        XCTAssertEqual(again.duplicatesSkipped.count, 1)
+        XCTAssertTrue(again.transactionsToImport.isEmpty)
+    }
+
+    func testImportFailsCleanlyWithoutAStore() async throws {
+        let empty = NSPersistentContainer(name: "finup", managedObjectModel: persistence.container.managedObjectModel)
+        do {
+            _ = try await TransactionImporter(container: empty).preview(data: csv("05/02/2026;Loja;-1,00"), parser: CSVStatementParser(), bankName: "B", accountLabel: nil)
+            XCTFail("expected storeUnavailable")
+        } catch {
+            XCTAssertEqual(error as? StatementImportError, .storeUnavailable)
+        }
+    }
+
     // MARK: 1 / 3 / 4 / 5 — store
 
     func testDiskStoreIsProtectedAndExcludedFromBackup() throws {

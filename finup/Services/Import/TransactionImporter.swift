@@ -84,6 +84,7 @@ final class TransactionImporter: @unchecked Sendable {
         expectedNetTotal: Decimal? = nil,
         progress: @escaping Progress = { _ in }
     ) async throws -> ImportPreview {
+        try requireStore()
         guard data.count <= StatementLimits.maxFileBytes else {
             throw StatementImportError.fileTooLarge(maxBytes: StatementLimits.maxFileBytes)
         }
@@ -145,11 +146,13 @@ final class TransactionImporter: @unchecked Sendable {
     /// Saves `preview.transactionsToImport` to the store in one atomic save.
     /// Returns the number of movements actually inserted.
     @discardableResult
+    @concurrent
     func commit(_ preview: ImportPreview, batchID: UUID = UUID(), progress: @escaping Progress = { _ in }) async throws -> Int {
         let rows = preview.transactionsToImport.map {
             (transaction: $0, keys: Self.keys(for: $0, bankName: preview.bankName, accountLabel: preview.accountLabel))
         }
         guard !rows.isEmpty else { return 0 }
+        try requireStore()
 
         // A dedicated context: a failed import must not roll back or
         // accidentally save edits belonging to other screens.
@@ -225,22 +228,33 @@ final class TransactionImporter: @unchecked Sendable {
         return try? DateInterval.month(year: year, month: month, calendar: calendar)
     }
 
-    /// The stored key plus, for text decoded differently before CP1252
-    /// support, the key it would have been stored under back then.
+    /// The key a movement is stored under, plus the keys older parser
+    /// versions would have stored it under. Only `key` is ever written.
     private struct Keys: Sendable {
         let key: String
-        let legacy: String?
-        var all: [String] { [key] + (legacy.map { [$0] } ?? []) }
+        let legacy: [String]
+        var all: [String] { [key] + legacy }
     }
 
     private static func keys(for transaction: ParsedTransaction, bankName: String, accountLabel: String?) -> Keys {
-        func make(_ description: String) -> String {
-            DedupeKey.make(bankName: bankName, accountLabel: accountLabel, date: transaction.date, amount: transaction.amount,
+        func make(_ description: String, _ date: Date) -> String {
+            DedupeKey.make(bankName: bankName, accountLabel: accountLabel, date: date, amount: transaction.amount,
                            description: description, externalIdentifier: transaction.externalIdentifier)
         }
-        let key = make(transaction.description)
-        let legacy = DedupeKey.legacyLatin1Description(transaction.description).map(make)
-        return Keys(key: key, legacy: legacy == key ? nil : legacy)
+        let key = make(transaction.description, transaction.date)
+        let legacy = [
+            DedupeKey.legacyLatin1Description(transaction.description).map { make($0, transaction.date) },
+            DedupeKey.legacyTwoDigitYearDate(transaction.date).map { make(transaction.description, $0) },
+        ]
+        return Keys(key: key, legacy: legacy.compactMap { $0 }.filter { $0 != key })
+    }
+
+    /// Fails fast when the store could not be opened (e.g. protected data
+    /// before the first unlock) instead of saving to a coordinator without stores.
+    private func requireStore() throws {
+        guard !container.persistentStoreCoordinator.persistentStores.isEmpty else {
+            throw StatementImportError.storeUnavailable
+        }
     }
 
     @concurrent
