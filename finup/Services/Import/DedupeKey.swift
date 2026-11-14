@@ -36,6 +36,18 @@ enum DedupeKey {
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         return "hash:\(hex)"
     }
+
+    /// Before CP1252 support, non-UTF-8 files were decoded as ISO-8859-1,
+    /// which turns bytes 0x80–0x9F (CP1252 "–", "“", "€"…) into C1 control
+    /// characters. Returns the description as it was stored back then, or
+    /// `nil` when it is the same, so rows imported earlier still match.
+    /// Stored keys are never rewritten.
+    static func legacyLatin1Description(_ description: String) -> String? {
+        guard let bytes = description.data(using: .windowsCP1252),
+              let legacy = String(data: bytes, encoding: .isoLatin1),
+              legacy != description else { return nil }
+        return legacy
+    }
 }
 
 private extension DateFormatter {

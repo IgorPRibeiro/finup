@@ -12,15 +12,16 @@ import CoreData
 /// Drives the "import a statement" flow from the UI: lets the user pick an
 /// OFX/CSV file, asks which bank it belongs to, shows a review summary
 /// (amounts, duplicates skipped, month covered) and only then saves it.
+@MainActor
 final class StatementImportCoordinator: NSObject {
     private weak var presenter: UIViewController?
-    private let context: NSManagedObjectContext
+    private let importer: TransactionImporter
     private var pendingBankName: String?
     private var pendingAccountLabel: String?
 
-    init(presenter: UIViewController, context: NSManagedObjectContext) {
+    init(presenter: UIViewController, container: NSPersistentContainer) {
         self.presenter = presenter
-        self.context = context
+        self.importer = TransactionImporter(container: container)
     }
 
     func start() {
@@ -75,30 +76,21 @@ final class StatementImportCoordinator: NSObject {
     }
 
     private func runImport(fileURL: URL) {
-        guard let kind = StatementFileKind.detect(fromFileExtension: fileURL.pathExtension) else {
-            showAlert(title: "Formato não suportado", message: "Use um arquivo .ofx, .qfx ou .csv.")
-            return
-        }
-
-        let accessed = fileURL.startAccessingSecurityScopedResource()
-        defer { if accessed { fileURL.stopAccessingSecurityScopedResource() } }
-
-        do {
-            let data = try Data(contentsOf: fileURL)
-            let importer = TransactionImporter(context: context)
-            let preview = try importer.preview(
-                data: data,
-                parser: kind.makeParser(),
-                bankName: pendingBankName ?? "Banco não identificado",
-                accountLabel: pendingAccountLabel
-            )
-            presentReview(preview, importer: importer)
-        } catch {
-            showAlert(title: "Não foi possível importar", message: Self.describe(error))
+        Task {
+            do {
+                let preview = try await importer.preview(
+                    fileURL: fileURL,
+                    bankName: pendingBankName ?? "Banco não identificado",
+                    accountLabel: pendingAccountLabel
+                )
+                presentReview(preview)
+            } catch {
+                showAlert(title: "Não foi possível importar", message: Self.describe(error))
+            }
         }
     }
 
-    private func presentReview(_ preview: ImportPreview, importer: TransactionImporter) {
+    private func presentReview(_ preview: ImportPreview) {
         let formatter = DateFormatter()
         formatter.dateFormat = "MM/yyyy"
         formatter.timeZone = preview.month.start.timeZoneForFormatting
@@ -133,7 +125,7 @@ final class StatementImportCoordinator: NSObject {
         )
         alert.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
         alert.addAction(UIAlertAction(title: "Confirmar e salvar", style: .default) { [weak self] _ in
-            self?.commit(preview, importer: importer)
+            self?.commit(preview)
         })
         presenter?.present(alert, animated: true)
     }
@@ -146,13 +138,15 @@ final class StatementImportCoordinator: NSObject {
         return formatter.string(from: value as NSDecimalNumber) ?? "—"
     }
 
-    private func commit(_ preview: ImportPreview, importer: TransactionImporter) {
-        do {
-            let count = try importer.commit(preview)
-            NotificationCenter.default.post(name: .init("StatementImported"), object: nil)
-            showAlert(title: "Importação concluída", message: "\(count) lançamento(s) salvo(s).")
-        } catch {
-            showAlert(title: "Não foi possível salvar", message: Self.describe(error))
+    private func commit(_ preview: ImportPreview) {
+        Task {
+            do {
+                let count = try await importer.commit(preview)
+                NotificationCenter.default.post(name: .init("StatementImported"), object: nil)
+                showAlert(title: "Importação concluída", message: "\(count) lançamento(s) salvo(s).")
+            } catch {
+                showAlert(title: "Não foi possível salvar", message: Self.describe(error))
+            }
         }
     }
 
@@ -162,18 +156,44 @@ final class StatementImportCoordinator: NSObject {
         presenter?.present(alert, animated: true)
     }
 
-    private static func describe(_ error: Error) -> String {
+    /// User-facing text; never echoes file contents.
+    static func describe(_ error: Error) -> String {
+        guard let error = error as? StatementImportError else {
+            return "Ocorreu um erro inesperado. Tente novamente."
+        }
         switch error {
-        case StatementParsingError.emptyFile:
+        case .unsupportedFormat:
+            return "Use um arquivo .ofx, .qfx ou .csv."
+        case .fileTooLarge(let maxBytes):
+            return "O arquivo passa de \(maxBytes / 1_048_576) MB. Exporte um período menor."
+        case .tooManyTransactions(let max):
+            return "O arquivo tem mais de \(max) lançamentos. Exporte um período menor."
+        case .emptyFile:
             return "O arquivo está vazio."
-        case StatementParsingError.unreadableEncoding:
+        case .unreadableEncoding:
             return "Não foi possível ler a codificação do arquivo."
-        case StatementParsingError.malformedRow(let detail):
-            return "Lançamento inválido no arquivo: \(detail)"
-        case TransactionImporterError.noMonthSelected:
+        case .binaryFile:
+            return "O arquivo não parece ser um extrato em texto (pode estar corrompido)."
+        case .missingColumns:
+            return "Não foi possível identificar as colunas de data, descrição e valor no cabeçalho do CSV."
+        case .invalidRow(let line, let field):
+            let what: String
+            switch field {
+            case .date: what = "data inválida"
+            case .amount: what = "valor inválido"
+            case .quotes: what = "aspas não fechadas"
+            case .columnCount: what = "colunas faltando"
+            case .missingTag: what = "campo obrigatório ausente"
+            }
+            return "Lançamento \(line): \(what)."
+        case .dateOutOfRange(let line):
+            return "Lançamento \(line): data fora do intervalo aceito (2000 até daqui a um ano)."
+        case .unsupportedCurrency(let code):
+            return "Moeda não suportada: \(code). Importe um extrato em BRL."
+        case .multipleAccounts:
+            return "O arquivo tem lançamentos de mais de uma conta. Exporte um extrato por conta."
+        case .noMonth:
             return "Não foi possível identificar o mês do extrato."
-        default:
-            return error.localizedDescription
         }
     }
 }
