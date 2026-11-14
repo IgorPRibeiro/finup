@@ -1,0 +1,53 @@
+//
+//  ImportPreview.swift
+//  finup
+//
+//  Created by Igor Pinheiro Ribeiro on 31/10/26.
+//
+
+import Foundation
+
+/// The result of reading a statement file, before anything is written to the
+/// local store. It is meant to be shown to the user for review/conference.
+struct ImportPreview {
+    let bankName: String
+    let accountLabel: String?
+    let month: DateInterval
+
+    /// New movements that would be saved if the import is confirmed.
+    let transactionsToImport: [ParsedTransaction]
+    /// Movements that match one already imported (same bank/account), either
+    /// because they were already in the local store or repeated inside the
+    /// file itself.
+    let duplicatesSkipped: [ParsedTransaction]
+    /// Movements present in the file but outside the requested month.
+    let outOfRangeSkipped: [ParsedTransaction]
+
+    var totalCredits: Decimal {
+        transactionsToImport.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount }
+    }
+
+    var totalDebits: Decimal {
+        transactionsToImport.filter { $0.amount < 0 }.reduce(0) { $0 + $1.amount }
+    }
+
+    var netTotal: Decimal {
+        totalCredits + totalDebits
+    }
+
+    /// Optional total taken from the original statement (its footer or the
+    /// bank app), used to check the import against the source of truth.
+    let expectedNetTotal: Decimal?
+
+    /// `nil` when there is nothing to compare against; `0` means the import
+    /// matches the statement exactly.
+    var discrepancy: Decimal? {
+        guard let expectedNetTotal else { return nil }
+        return netTotal - expectedNetTotal
+    }
+
+    var matchesExpectedTotal: Bool? {
+        guard let discrepancy else { return nil }
+        return discrepancy == 0
+    }
+}

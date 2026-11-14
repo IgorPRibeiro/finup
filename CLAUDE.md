@@ -1,0 +1,39 @@
+# Finup
+
+App iOS pessoal (Swift, UIKit + Storyboard, Core Data) para centralizar extratos de bancos brasileiros. Plano completo em `PLANO.md`.
+
+## Regras do projeto
+
+- Projeto **pessoal**: não usar contas, recursos, repositórios ou configurações da Globalsys.
+- Sem intermediário de integração bancária. Open Finance direto não é viável sem participação regulada; usar importação OFX/CSV até existir API oficial elegível por banco.
+- Nunca apagar/recriar o store do Core Data nem mudar chaves de dedupe sem autorização.
+- Testes no simulador com dados sintéticos e bundle id separado (não misturar com dados reais).
+
+## Estrutura (primeiro marco)
+
+- `finup/Services/Import/` — parsers CSV/OFX, `TransactionImporter`, dedupe.
+- `finup/Persistence/PersistenceController.swift` — stack Core Data (modelo compartilhado).
+- `finup/Controllers/StatementImportCoordinator.swift` — fluxo: banco + conta/cartão → seletor de arquivo → revisão → salvar.
+- `finup/Controllers/HomeViewController.swift` — Home: dashboard (table header) + lista de lançamentos.
+- `finup/Views/HomeDashboardView.swift` — SwiftUI + Swift Charts: sobra do mês (entradas − saídas) e gastos por dia/semana/mês.
+- `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo).
+- `finupTests/` — XCTests (parsers, dedupe, importer, SQLite reaberto, limite mensal).
+
+## Verificação
+
+```bash
+xcodebuild test -project finup.xcodeproj -scheme finup \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+```
+
+## Simulador (QA)
+
+Build com `PRODUCT_BUNDLE_IDENTIFIER=com.igorpr.finup.qa`; launch argument `-seedDemoData` (só DEBUG, `finup/Persistence/DemoData.swift`) importa 6 meses sintéticos pelo importador CSV real. No Maestri, relançar via `maestri portal launch` para os toques funcionarem.
+
+## Limitações conhecidas
+
+- Transferências entre contas próprias e pagamento de fatura ainda contam como entrada/saída no dashboard.
+- Dedupe por conteúdo pode confundir lançamentos idênticos sem FITID/ID.
+- Mês do extrato é inferido pelas datas.
+- OFX rejeita moeda diferente de BRL; datas exibidas em UTC.

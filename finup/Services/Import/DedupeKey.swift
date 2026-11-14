@@ -1,0 +1,49 @@
+//
+//  DedupeKey.swift
+//  finup
+//
+//  Created by Igor Pinheiro Ribeiro on 31/10/26.
+//
+
+import Foundation
+import CryptoKit
+
+/// Computes a stable identifier used to recognize a movement that was
+/// already imported, so re-running an import never creates duplicates.
+enum DedupeKey {
+    /// `Decimal`'s string form already round-trips exactly, and dates are
+    /// normalized to a calendar day because banks do not expose the time of
+    /// a posting reliably across formats (OFX vs CSV).
+    static func make(
+        bankName: String,
+        accountLabel: String?,
+        date: Date,
+        amount: Decimal,
+        description: String,
+        externalIdentifier: String?
+    ) -> String {
+        let account = accountLabel ?? ""
+        if let externalIdentifier, !externalIdentifier.trimmingCharacters(in: .whitespaces).isEmpty {
+            return "ext:\(bankName)|\(account)|\(externalIdentifier)"
+        }
+
+        let day = DateFormatter.dedupeDay.string(from: date)
+        let normalizedDescription = description
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let raw = "\(bankName)|\(account)|\(day)|\(amount)|\(normalizedDescription)"
+        let digest = SHA256.hash(data: Data(raw.utf8))
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return "hash:\(hex)"
+    }
+}
+
+private extension DateFormatter {
+    static let dedupeDay: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+}
