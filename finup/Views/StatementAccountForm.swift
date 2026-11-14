@@ -18,6 +18,9 @@ struct StatementAccountForm: View {
             if let suffix = flow.fileAccountSuffix {
                 Section {
                     Label("O arquivo é da conta com final \(suffix).", systemImage: "doc.text")
+                    ForEach(flow.fileAccountCandidates, id: \.self) { account in
+                        Button("Usar \(account.bankName) · \(account.accountLabel ?? "")") { flow.use(account) }
+                    }
                     if !flow.accountLabel.contains(suffix) {
                         Button("Usar “final \(suffix)” como conta") { flow.accountLabel = "final \(suffix)" }
                     }

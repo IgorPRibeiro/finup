@@ -16,8 +16,6 @@ import CoreData
 final class StatementImportCoordinator: NSObject {
     private weak var presenter: UIViewController?
     private let importer: TransactionImporter
-    /// One import at a time: taps while the picker or sheet is up are ignored.
-    private var isActive = false
     /// Our own copy of the picked file (`asCopy`), deleted when the flow ends.
     private var pickedFile: URL?
 
@@ -26,31 +24,35 @@ final class StatementImportCoordinator: NSObject {
         self.importer = TransactionImporter(container: container)
     }
 
+    /// One import at a time: ignored while the picker or the sheet is up.
+    /// What is on screen is the source of truth, so a failed presentation
+    /// can never leave the button stuck.
     func start() {
-        guard !isActive else { return }
-        isActive = true
+        guard let presenter, presenter.presentedViewController == nil else { return }
+        discardPickedFile()
+        Self.removeLeftoverCopies()
         PersistenceController.shared.loadStores()
         if PersistenceController.shared.loadError != nil {
             present(StatementImportFlow(importer: importer, failure: .storeUnavailable))
         } else if let file = Self.qaImportFile() {
-            pickedFile = file
-            present(StatementImportFlow(importer: importer, fileURL: file))
+            presentFlow(for: file)
         } else {
             presentDocumentPicker()
         }
     }
 
-    /// Simulator QA only (`.qa` bundle, DEBUG): `-qaImportFile <path>` (or the same
-    /// user default) skips the
-    /// system picker, which UI automation cannot drive, copying the file to tmp
-    /// like `asCopy` does.
+    /// Simulator QA only (`.qa` bundle, DEBUG): `-qaImportFile <path>` (or the
+    /// same user default; clear it with `defaults delete`) skips the system
+    /// picker, which UI automation cannot drive, copying the file to tmp like
+    /// `asCopy` does.
     private static func qaImportFile() -> URL? {
         #if DEBUG
         guard Bundle.main.bundleIdentifier?.hasSuffix(".qa") == true,
               let path = UserDefaults.standard.string(forKey: "qaImportFile") else { return nil }
         let source = URL(fileURLWithPath: path)
-        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(source.lastPathComponent)
-        try? FileManager.default.removeItem(at: copy)
+        let copy = FileManager.default.temporaryDirectory
+            .appendingPathComponent(qaCopyPrefix + UUID().uuidString)
+            .appendingPathExtension(source.pathExtension)
         return (try? FileManager.default.copyItem(at: source, to: copy)).map { copy }
         #else
         return nil
@@ -65,6 +67,26 @@ final class StatementImportCoordinator: NSObject {
         presenter?.present(picker, animated: true)
     }
 
+    private static let qaCopyPrefix = "qa-import-"
+
+    /// Copies left behind if the app died mid-import: `asCopy` puts them in
+    /// `tmp/<bundle id>-Inbox`. Only those and QA copies; tmp holds other files.
+    private static func removeLeftoverCopies() {
+        let fileManager = FileManager.default
+        let tmp = fileManager.temporaryDirectory
+        for url in (try? fileManager.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? []
+        where url.lastPathComponent.hasSuffix("-Inbox") || url.lastPathComponent.hasPrefix(qaCopyPrefix) {
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
+    /// Keeps the raw statement unreadable while the device is locked.
+    private func presentFlow(for file: URL) {
+        pickedFile = file
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
+        present(StatementImportFlow(importer: importer, fileURL: file))
+    }
+
     private func present(_ flow: StatementImportFlow) {
         flow.onExit = { [weak self] exit in self?.finish(exit) }
         let host = UIHostingController(rootView: StatementImportView(flow: flow))
@@ -73,14 +95,10 @@ final class StatementImportCoordinator: NSObject {
     }
 
     private func finish(_ exit: StatementImportFlow.Exit) {
+        guard let sheet = presenter?.presentedViewController, !sheet.isBeingDismissed else { return }
         discardPickedFile()
-        presenter?.dismiss(animated: true) { [weak self] in
-            guard let self else { return }
-            if exit == .pickAnother {
-                presentDocumentPicker()
-            } else {
-                isActive = false
-            }
+        sheet.dismiss(animated: true) { [weak self] in
+            if exit == .pickAnother { self?.presentDocumentPicker() }
         }
     }
 
@@ -137,19 +155,11 @@ final class StatementImportCoordinator: NSObject {
 
 extension StatementImportCoordinator: UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else {
-            isActive = false
-            return
-        }
+        guard let url = urls.first else { return }
         pickedFile = url
         controller.dismiss(animated: true) { [weak self] in
-            guard let self else { return }
-            present(StatementImportFlow(importer: importer, fileURL: url))
+            self?.presentFlow(for: url)
         }
-    }
-
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        isActive = false
     }
 }
 
@@ -157,6 +167,5 @@ extension StatementImportCoordinator: UIAdaptivePresentationControllerDelegate {
     /// Swipe-down on the sheet (disabled while the importer is running).
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
         discardPickedFile()
-        isActive = false
     }
 }

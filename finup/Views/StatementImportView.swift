@@ -15,14 +15,17 @@ struct StatementImportView: View {
                 .navigationTitle("Importar extrato")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if !flow.isWorking {
+                    if !flow.isWorking && !isDone {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button(isDone ? "Concluir" : "Cancelar") { flow.onExit(.close) }
+                            Button("Cancelar") { flow.onExit(.close) }
                         }
                     }
                 }
                 .animation(.smooth(duration: 0.25), value: phaseKey)
-                .sensoryFeedback(trigger: phaseKey) { _, new in new == 4 ? .success : new == 3 ? .error : nil }
+                .sensoryFeedback(trigger: phaseKey) { _, new in
+                    new == Self.donePhase ? .success : new == Self.failedPhase ? .error : nil
+                }
+                .onChange(of: phaseKey) { UIAccessibility.post(notification: .screenChanged, argument: nil) }
         }
         .interactiveDismissDisabled(flow.isWorking)
         .environment(\.locale, ImportFormat.locale)
@@ -60,10 +63,13 @@ struct StatementImportView: View {
         case .working: 0
         case .form: 1
         case .review: 2
-        case .failed: 3
-        case .done: 4
+        case .failed: Self.failedPhase
+        case .done: Self.donePhase
         }
     }
+
+    private static let failedPhase = 3
+    private static let donePhase = 4
 }
 
 // MARK: - Progress
@@ -87,7 +93,13 @@ private struct ImportProgressView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title)
+        .accessibilityValue(fractionText)
         .animation(.smooth(duration: 0.2), value: title)
+    }
+
+    private var fractionText: String {
+        guard case .saving(let fraction) = stage else { return "" }
+        return fraction.formatted(.percent.precision(.fractionLength(0)))
     }
 
     private var title: String {
