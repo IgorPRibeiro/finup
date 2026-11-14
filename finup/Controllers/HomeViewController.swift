@@ -80,13 +80,10 @@ class HomeViewController: UIViewController {
     }
 
     @objc private func importButtonTapped() {
-        guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
-        let coordinator = StatementImportCoordinator(
-            presenter: self,
-            container: appDelegate.persistentContainer
-        )
-        importCoordinator = coordinator
-        coordinator.start()
+        if importCoordinator == nil, let appDelegate = UIApplication.shared.delegate as? AppDelegate {
+            importCoordinator = StatementImportCoordinator(presenter: self, container: appDelegate.persistentContainer)
+        }
+        importCoordinator?.start()
     }
 }
 
