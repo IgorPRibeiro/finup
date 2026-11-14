@@ -27,6 +27,8 @@ enum StatementImportError: Error, Equatable {
     case unsupportedCurrency(String)
     case multipleAccounts
     case noMonth
+    /// The local store is not open (see `PersistenceController.loadError`).
+    case storeUnavailable
 }
 
 /// Account a statement belongs to, when the file says so (OFX `BANKACCTFROM`/`CCACCTFROM`).

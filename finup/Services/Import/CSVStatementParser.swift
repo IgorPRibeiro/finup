@@ -21,7 +21,8 @@ struct CSVStatementParser: StatementParser {
 
     func parse(data: Data) throws -> ParsedStatement {
         let text = try StatementText.decode(data).replacingOccurrences(of: "\u{FEFF}", with: "")
-        let delimiter: Character = text.prefix(while: { !$0.isNewline }).contains(";") ? ";" : ","
+        let headerLine = text.split(whereSeparator: { $0.isNewline }).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let delimiter: Character = headerLine?.contains(";") == true ? ";" : ","
         let rows = try Self.rows(in: text, delimiter: delimiter)
         guard let headerRow = rows.first else {
             throw StatementImportError.emptyFile

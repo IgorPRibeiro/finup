@@ -42,6 +42,17 @@ enum DedupeKey {
     /// characters. Returns the description as it was stored back then, or
     /// `nil` when it is the same, so rows imported earlier still match.
     /// Stored keys are never rewritten.
+    /// The CSV parser used to read "05/02/25" as year 0025. Returns that
+    /// date for a movement in 2000–2099 so rows stored back then still match.
+    static func legacyTwoDigitYearDate(_ date: Date) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        var components = calendar.dateComponents([.year, .month, .day], from: date)
+        guard let year = components.year, (2000...2099).contains(year) else { return nil }
+        components.year = year - 2000
+        return calendar.date(from: components)
+    }
+
     static func legacyLatin1Description(_ description: String) -> String? {
         guard let bytes = description.data(using: .windowsCP1252),
               let legacy = String(data: bytes, encoding: .isoLatin1),
