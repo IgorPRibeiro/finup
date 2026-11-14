@@ -15,7 +15,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         #if DEBUG
-        DemoData.seedIfRequested(into: PersistenceController.shared.container.viewContext)
+        Task { await DemoData.seedIfRequested(into: PersistenceController.shared) }
         #endif
         return true
     }

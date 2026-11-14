@@ -8,21 +8,58 @@
 import CoreData
 import Foundation
 
-enum TransactionImporterError: Error {
-    case noMonthSelected
+/// Where an import currently is, for a progress indicator. Reported from a
+/// background thread: hop to the main actor before touching UI.
+enum ImportStage: Equatable, Sendable {
+    case reading
+    case parsing
+    case checkingDuplicates
+    case saving(Double)
+}
+
+/// A bank/account pair that already has movements in the store.
+struct KnownAccount: Hashable, Sendable {
+    let bankName: String
+    let accountLabel: String?
 }
 
 /// Imports a bank statement for a single month into the local Core Data
 /// store, protecting against duplicates and producing a preview for review
 /// before anything is saved.
 ///
-/// Flow: `preview(...)` never touches the store; `commit(...)` writes the
-/// transactions the user confirmed from that same preview.
-final class TransactionImporter {
-    private let context: NSManagedObjectContext
+/// Flow: `preview(...)` never writes to the store; `commit(...)` writes the
+/// transactions the user confirmed from that same preview. Both run off the
+/// main thread and use their own background contexts.
+///
+/// `@unchecked Sendable`: the only state is the container, used just to
+/// create background contexts, which is thread-safe.
+final class TransactionImporter: @unchecked Sendable {
+    typealias Progress = @Sendable (ImportStage) -> Void
 
-    init(context: NSManagedObjectContext) {
-        self.context = context
+    private static let fetchBatchSize = 500
+    private let container: NSPersistentContainer
+
+    init(container: NSPersistentContainer) {
+        self.container = container
+    }
+
+    /// Reads a file picked by the user (security-scoped URLs included) and
+    /// builds its preview. See `preview(data:...)` for the parameters.
+    func preview(
+        fileURL: URL,
+        bankName: String,
+        accountLabel: String?,
+        month: DateInterval? = nil,
+        expectedNetTotal: Decimal? = nil,
+        progress: @escaping Progress = { _ in }
+    ) async throws -> ImportPreview {
+        guard let kind = StatementFileKind.detect(fromFileExtension: fileURL.pathExtension) else {
+            throw StatementImportError.unsupportedFormat
+        }
+        progress(.reading)
+        let data = try await Self.read(fileURL)
+        return try await preview(data: data, parser: kind.makeParser(), bankName: bankName, accountLabel: accountLabel,
+                                 month: month, expectedNetTotal: expectedNetTotal, progress: progress)
     }
 
     /// - Parameters:
@@ -37,17 +74,27 @@ final class TransactionImporter {
     ///     (statements are expected to already cover a single month).
     ///   - expectedNetTotal: optional total taken from the original
     ///     statement, used to check the import against the source.
+    @concurrent
     func preview(
         data: Data,
         parser: StatementParser,
         bankName: String,
         accountLabel: String?,
         month: DateInterval? = nil,
-        expectedNetTotal: Decimal? = nil
-    ) throws -> ImportPreview {
-        let parsed = try parser.parse(data: data)
+        expectedNetTotal: Decimal? = nil,
+        progress: @escaping Progress = { _ in }
+    ) async throws -> ImportPreview {
+        guard data.count <= StatementLimits.maxFileBytes else {
+            throw StatementImportError.fileTooLarge(maxBytes: StatementLimits.maxFileBytes)
+        }
+        progress(.parsing)
+        let statement = try parser.parse(data: data)
+        let parsed = statement.transactions
+        guard parsed.count <= StatementLimits.maxTransactions else {
+            throw StatementImportError.tooManyTransactions(max: StatementLimits.maxTransactions)
+        }
         guard let month = month ?? Self.inferDominantMonth(from: parsed) else {
-            throw TransactionImporterError.noMonthSelected
+            throw StatementImportError.noMonth
         }
 
         var inRange: [ParsedTransaction] = []
@@ -61,37 +108,22 @@ final class TransactionImporter {
         }
 
         var seenInFile = Set<String>()
-        var uniqueInFile: [ParsedTransaction] = []
+        var uniqueInFile: [(transaction: ParsedTransaction, keys: Keys)] = []
         var duplicates: [ParsedTransaction] = []
         for transaction in inRange {
-            let key = DedupeKey.make(
-                bankName: bankName,
-                accountLabel: accountLabel,
-                date: transaction.date,
-                amount: transaction.amount,
-                description: transaction.description,
-                externalIdentifier: transaction.externalIdentifier
-            )
-            if seenInFile.contains(key) {
-                duplicates.append(transaction)
+            let keys = Self.keys(for: transaction, bankName: bankName, accountLabel: accountLabel)
+            if seenInFile.insert(keys.key).inserted {
+                uniqueInFile.append((transaction, keys))
             } else {
-                seenInFile.insert(key)
-                uniqueInFile.append(transaction)
+                duplicates.append(transaction)
             }
         }
 
-        let existingKeys = try existingDedupeKeys(matching: seenInFile)
+        progress(.checkingDuplicates)
+        let existingKeys = try await existingDedupeKeys(matching: Set(uniqueInFile.flatMap(\.keys.all)))
         var transactionsToImport: [ParsedTransaction] = []
-        for transaction in uniqueInFile {
-            let key = DedupeKey.make(
-                bankName: bankName,
-                accountLabel: accountLabel,
-                date: transaction.date,
-                amount: transaction.amount,
-                description: transaction.description,
-                externalIdentifier: transaction.externalIdentifier
-            )
-            if existingKeys.contains(key) {
+        for (transaction, keys) in uniqueInFile {
+            if keys.all.contains(where: existingKeys.contains) {
                 duplicates.append(transaction)
             } else {
                 transactionsToImport.append(transaction)
@@ -101,6 +133,7 @@ final class TransactionImporter {
         return ImportPreview(
             bankName: bankName,
             accountLabel: accountLabel,
+            sourceAccount: statement.account,
             month: month,
             transactionsToImport: transactionsToImport,
             duplicatesSkipped: duplicates,
@@ -109,45 +142,61 @@ final class TransactionImporter {
         )
     }
 
-    /// Saves `preview.transactionsToImport` to the store. Returns the number
-    /// of movements actually inserted.
+    /// Saves `preview.transactionsToImport` to the store in one atomic save.
+    /// Returns the number of movements actually inserted.
     @discardableResult
-    func commit(_ preview: ImportPreview, batchID: UUID = UUID()) throws -> Int {
-        guard !preview.transactionsToImport.isEmpty else { return 0 }
+    func commit(_ preview: ImportPreview, batchID: UUID = UUID(), progress: @escaping Progress = { _ in }) async throws -> Int {
+        let rows = preview.transactionsToImport.map {
+            (transaction: $0, keys: Self.keys(for: $0, bankName: preview.bankName, accountLabel: preview.accountLabel))
+        }
+        guard !rows.isEmpty else { return 0 }
 
-        // Save in a separate context: a failed import must not roll back or
+        // A dedicated context: a failed import must not roll back or
         // accidentally save edits belonging to other screens.
-        let writer = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
-        writer.persistentStoreCoordinator = context.persistentStoreCoordinator
+        let writer = container.newBackgroundContext()
         writer.mergePolicy = NSMergePolicy.error
-        let importer = TransactionImporter(context: writer)
-        let candidates = preview.transactionsToImport.map { transaction in
-            DedupeKey.make(bankName: preview.bankName, accountLabel: preview.accountLabel,
-                           date: transaction.date, amount: transaction.amount,
-                           description: transaction.description, externalIdentifier: transaction.externalIdentifier)
+        return try await writer.perform {
+            // The store may have changed while the review was open.
+            var seen = try Self.existingDedupeKeys(matching: Set(rows.flatMap(\.keys.all)), in: writer)
+            var count = 0
+            for (index, row) in rows.enumerated() {
+                if index % Self.fetchBatchSize == 0 { progress(.saving(Double(index) / Double(rows.count))) }
+                guard !row.keys.all.contains(where: seen.contains) else { continue }
+                seen.insert(row.keys.key)
+                let transaction = row.transaction
+                let entity = ImportedTransaction(context: writer)
+                entity.id = UUID()
+                entity.date = transaction.date
+                entity.amount = transaction.amount as NSDecimalNumber
+                entity.transactionDescription = transaction.description
+                entity.bankName = preview.bankName
+                entity.accountLabel = preview.accountLabel
+                entity.currencyCode = "BRL"
+                entity.externalIdentifier = transaction.externalIdentifier
+                entity.dedupeKey = row.keys.key
+                entity.importBatchID = batchID
+                entity.rawLine = transaction.rawLine
+                entity.createdAt = Date()
+                count += 1
+            }
+            try writer.save()
+            progress(.saving(1))
+            return count
         }
-        // The store may have changed while the review was open.
-        var seen = try importer.existingDedupeKeys(matching: Set(candidates))
-        var count = 0
-        for (transaction, key) in zip(preview.transactionsToImport, candidates) {
-            guard seen.insert(key).inserted else { continue }
-            let entity = ImportedTransaction(context: writer)
-            entity.id = UUID()
-            entity.date = transaction.date
-            entity.amount = transaction.amount as NSDecimalNumber
-            entity.transactionDescription = transaction.description
-            entity.bankName = preview.bankName
-            entity.accountLabel = preview.accountLabel
-            entity.currencyCode = "BRL"
-            entity.externalIdentifier = transaction.externalIdentifier
-            entity.dedupeKey = key
-            entity.importBatchID = batchID
-            entity.rawLine = transaction.rawLine
-            entity.createdAt = Date()
-            count += 1
+    }
+
+    /// Bank/account pairs already imported, for the import form.
+    func knownAccounts() async throws -> [KnownAccount] {
+        let context = container.newBackgroundContext()
+        return try await context.perform {
+            let request = NSFetchRequest<NSDictionary>(entityName: "ImportedTransaction")
+            request.resultType = .dictionaryResultType
+            request.propertiesToFetch = ["bankName", "accountLabel"]
+            request.returnsDistinctResults = true
+            return try context.fetch(request).compactMap { row in
+                (row["bankName"] as? String).map { KnownAccount(bankName: $0, accountLabel: row["accountLabel"] as? String) }
+            }
         }
-        try writer.save()
-        return count
     }
 
     /// Picks the calendar month with the most movements in the parsed file.
@@ -156,7 +205,7 @@ final class TransactionImporter {
     static func inferDominantMonth(from transactions: [ParsedTransaction]) -> DateInterval? {
         guard !transactions.isEmpty else { return nil }
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
 
         var counts: [DateComponents: Int] = [:]
         for transaction in transactions {
@@ -176,15 +225,53 @@ final class TransactionImporter {
         return try? DateInterval.month(year: year, month: month, calendar: calendar)
     }
 
-    private func existingDedupeKeys(matching candidates: Set<String>) throws -> Set<String> {
+    /// The stored key plus, for text decoded differently before CP1252
+    /// support, the key it would have been stored under back then.
+    private struct Keys: Sendable {
+        let key: String
+        let legacy: String?
+        var all: [String] { [key] + (legacy.map { [$0] } ?? []) }
+    }
+
+    private static func keys(for transaction: ParsedTransaction, bankName: String, accountLabel: String?) -> Keys {
+        func make(_ description: String) -> String {
+            DedupeKey.make(bankName: bankName, accountLabel: accountLabel, date: transaction.date, amount: transaction.amount,
+                           description: description, externalIdentifier: transaction.externalIdentifier)
+        }
+        let key = make(transaction.description)
+        let legacy = DedupeKey.legacyLatin1Description(transaction.description).map(make)
+        return Keys(key: key, legacy: legacy == key ? nil : legacy)
+    }
+
+    @concurrent
+    private static func read(_ url: URL) async throws -> Data {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > StatementLimits.maxFileBytes {
+            throw StatementImportError.fileTooLarge(maxBytes: StatementLimits.maxFileBytes)
+        }
+        return try Data(contentsOf: url)
+    }
+
+    private func existingDedupeKeys(matching candidates: Set<String>) async throws -> Set<String> {
         guard !candidates.isEmpty else { return [] }
-        let request = NSFetchRequest<NSDictionary>(entityName: "ImportedTransaction")
-        request.predicate = NSPredicate(format: "dedupeKey IN %@", candidates)
-        request.resultType = .dictionaryResultType
-        request.propertiesToFetch = ["dedupeKey"]
-        let results = try context.fetch(request)
-        let keys = results.compactMap { $0["dedupeKey"] as? String }
-        return Set(keys)
+        let context = container.newBackgroundContext()
+        return try await context.perform { try Self.existingDedupeKeys(matching: candidates, in: context) }
+    }
+
+    /// Call inside `context.perform`. Queries in batches so `IN` never gets
+    /// tens of thousands of arguments.
+    private static func existingDedupeKeys(matching candidates: Set<String>, in context: NSManagedObjectContext) throws -> Set<String> {
+        let all = Array(candidates)
+        var found = Set<String>()
+        for start in stride(from: 0, to: all.count, by: fetchBatchSize) {
+            let request = NSFetchRequest<NSDictionary>(entityName: "ImportedTransaction")
+            request.predicate = NSPredicate(format: "dedupeKey IN %@", Array(all[start..<min(start + fetchBatchSize, all.count)]))
+            request.resultType = .dictionaryResultType
+            request.propertiesToFetch = ["dedupeKey"]
+            found.formUnion(try context.fetch(request).compactMap { $0["dedupeKey"] as? String })
+        }
+        return found
     }
 }
 
@@ -192,7 +279,7 @@ extension DateInterval {
     /// Builds the interval covering a whole calendar month.
     static func month(year: Int, month: Int, calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
         return calendar
     }()) throws -> DateInterval {
         var components = DateComponents()
@@ -201,7 +288,7 @@ extension DateInterval {
         components.day = 1
         guard let start = calendar.date(from: components),
               let end = calendar.date(byAdding: DateComponents(month: 1), to: start) else {
-            throw TransactionImporterError.noMonthSelected
+            throw StatementImportError.noMonth
         }
         return DateInterval(start: start, end: end)
     }

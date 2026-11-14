@@ -19,129 +19,155 @@ struct CSVStatementParser: StatementParser {
     private static let amountColumnAliases = ["valor", "amount", "value", "valor (r$)"]
     private static let idColumnAliases = ["id", "identificador", "fitid"]
 
-    func parse(data: Data) throws -> [ParsedTransaction] {
-        guard let text = String(data: data, encoding: .utf8)
-            ?? String(data: data, encoding: .isoLatin1) else {
-            throw StatementParsingError.unreadableEncoding
+    func parse(data: Data) throws -> ParsedStatement {
+        let text = try StatementText.decode(data).replacingOccurrences(of: "\u{FEFF}", with: "")
+        let delimiter: Character = text.prefix(while: { !$0.isNewline }).contains(";") ? ";" : ","
+        let rows = try Self.rows(in: text, delimiter: delimiter)
+        guard let headerRow = rows.first else {
+            throw StatementImportError.emptyFile
         }
 
-        let lines = text.replacingOccurrences(of: "\u{FEFF}", with: "")
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        guard let headerLine = lines.first else {
-            throw StatementParsingError.emptyFile
-        }
-
-        let delimiter: Character = headerLine.contains(";") ? ";" : ","
-        let header = try Self.splitRow(headerLine, delimiter: delimiter).map {
+        let header = headerRow.fields.map {
             $0.trimmingCharacters(in: .whitespaces).folding(options: .diacriticInsensitive, locale: Locale(identifier: "pt_BR")).lowercased()
         }
-
         guard let dateIndex = Self.index(of: Self.dateColumnAliases, in: header),
               let descriptionIndex = Self.index(of: Self.descriptionColumnAliases, in: header),
               let amountIndex = Self.index(of: Self.amountColumnAliases, in: header) else {
-            throw StatementParsingError.malformedRow(
-                "Não foi possível identificar as colunas de data, descrição e valor no cabeçalho do CSV."
-            )
+            throw StatementImportError.missingColumns
         }
         let idIndex = Self.index(of: Self.idColumnAliases, in: header)
+        let maxIndex = [dateIndex, descriptionIndex, amountIndex, idIndex].compactMap { $0 }.max() ?? 0
+        guard rows.count - 1 <= StatementLimits.maxTransactions else {
+            throw StatementImportError.tooManyTransactions(max: StatementLimits.maxTransactions)
+        }
 
         var transactions: [ParsedTransaction] = []
-        for rawLine in lines.dropFirst() {
-            let columns = try Self.splitRow(rawLine, delimiter: delimiter)
-            let maxIndex = [dateIndex, descriptionIndex, amountIndex, idIndex].compactMap { $0 }.max() ?? 0
+        for row in rows.dropFirst() {
+            let columns = row.fields.map { $0.trimmingCharacters(in: .whitespaces) }
             guard columns.count > maxIndex else {
-                throw StatementParsingError.malformedRow(rawLine)
+                throw StatementImportError.invalidRow(line: row.line, field: .columnCount)
+            }
+            guard let date = Self.parseDate(columns[dateIndex]) else {
+                throw StatementImportError.invalidRow(line: row.line, field: .date)
+            }
+            guard StatementLimits.isPlausible(date) else {
+                throw StatementImportError.dateOutOfRange(line: row.line)
+            }
+            guard let amount = Self.parseAmount(columns[amountIndex]) else {
+                throw StatementImportError.invalidRow(line: row.line, field: .amount)
             }
 
-            guard let date = Self.parseDate(columns[dateIndex].trimmingCharacters(in: .whitespaces)) else {
-                throw StatementParsingError.malformedRow("Data inválida: \(columns[dateIndex])")
-            }
-            guard let amount = Self.parseAmount(columns[amountIndex].trimmingCharacters(in: .whitespaces)) else {
-                throw StatementParsingError.malformedRow("Valor inválido: \(columns[amountIndex])")
-            }
-
-            let description = columns[descriptionIndex].trimmingCharacters(in: .whitespaces)
-            let externalIdentifier = idIndex.map { columns[$0].trimmingCharacters(in: .whitespaces) }
-                .flatMap { $0.isEmpty ? nil : $0 }
-
+            let description = columns[descriptionIndex]
+            let externalIdentifier = idIndex.map { columns[$0] }.flatMap { $0.isEmpty ? nil : $0 }
             transactions.append(
                 ParsedTransaction(
                     date: date,
                     amount: amount,
                     description: description.isEmpty ? "Lançamento sem descrição" : description,
                     externalIdentifier: externalIdentifier,
-                    rawLine: rawLine
+                    rawLine: row.raw
                 )
             )
         }
-        return transactions
+        return ParsedStatement(transactions: transactions, account: nil)
     }
 
     private static func index(of aliases: [String], in header: [String]) -> Int? {
         header.firstIndex { column in aliases.contains(column) }
     }
 
-    /// Splits one CSV row honoring double-quoted fields that may contain the delimiter.
-    private static func splitRow(_ line: String, delimiter: Character) throws -> [String] {
+    struct Row {
+        let line: Int
+        let fields: [String]
+        let raw: String
+    }
+
+    /// Splits the whole text in one pass so a quoted field may contain the
+    /// delimiter and line breaks. Blank lines are skipped; `line` is the
+    /// 1-based line where the row starts.
+    static func rows(in text: String, delimiter: Character) throws -> [Row] {
+        var rows: [Row] = []
         var fields: [String] = []
-        var current = ""
+        var field = ""
         var insideQuotes = false
-        let characters = Array(line)
-        var index = 0
-        while index < characters.count {
-            let char = characters[index]
-            if char == "\"" {
-                if insideQuotes && index + 1 < characters.count && characters[index + 1] == "\"" {
-                    current.append("\"")
-                    index += 1
-                } else {
-                    insideQuotes.toggle()
-                }
-            } else if char == delimiter && !insideQuotes {
-                fields.append(current)
-                current = ""
-            } else {
-                current.append(char)
-            }
-            index += 1
+        var line = 1
+        var rowLine = 1
+        var rowStart = text.startIndex
+
+        func endRow(at end: String.Index) {
+            fields.append(field)
+            let raw = text[rowStart..<end].trimmingCharacters(in: .whitespaces)
+            if !raw.isEmpty { rows.append(Row(line: rowLine, fields: fields, raw: raw)) }
+            fields = []
+            field = ""
         }
-        guard !insideQuotes else { throw StatementParsingError.malformedRow("Aspas não fechadas: \(line)") }
-        fields.append(current)
-        return fields
+
+        var index = text.startIndex
+        while index < text.endIndex {
+            let char = text[index]
+            let next = text.index(after: index)
+            if insideQuotes {
+                if char == "\"" {
+                    if next < text.endIndex && text[next] == "\"" {
+                        field.append("\"")
+                        index = text.index(after: next)
+                        continue
+                    }
+                    insideQuotes = false
+                } else {
+                    if char.isNewline { line += 1 }
+                    field.append(char)
+                }
+            } else if char == "\"" {
+                insideQuotes = true
+            } else if char == delimiter {
+                fields.append(field)
+                field = ""
+            } else if char.isNewline {
+                endRow(at: index)
+                line += 1
+                rowLine = line
+                rowStart = next
+            } else {
+                field.append(char)
+            }
+            index = next
+        }
+        guard !insideQuotes else { throw StatementImportError.invalidRow(line: rowLine, field: .quotes) }
+        endRow(at: text.endIndex)
+        return rows
+    }
+
+    private static let posixUTC: (Locale, TimeZone) = (Locale(identifier: "en_US_POSIX"), TimeZone(identifier: "UTC") ?? .gmt)
+
+    /// Picked by the field's shape, so "05/02/25" is never read as year 0025.
+    private static let dateFormatters: [(Regex<Substring>, DateFormatter)] = [
+        (#/\d{1,2}\/\d{1,2}\/\d{4}/#, "dd/MM/yyyy"),
+        (#/\d{4}-\d{1,2}-\d{1,2}/#, "yyyy-MM-dd"),
+        (#/\d{1,2}\/\d{1,2}\/\d{2}/#, "dd/MM/yy"),
+    ].map { pattern, format in
+        let formatter = DateFormatter()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = posixUTC.1
+        formatter.calendar = calendar
+        formatter.timeZone = posixUTC.1
+        formatter.locale = posixUTC.0
+        formatter.isLenient = false
+        formatter.dateFormat = format
+        return (pattern, formatter)
     }
 
     private static func parseDate(_ raw: String) -> Date? {
-        let formats = ["dd/MM/yyyy", "yyyy-MM-dd", "dd/MM/yy"]
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        for format in formats {
-            let formatter = DateFormatter()
-            formatter.calendar = calendar
-            formatter.timeZone = calendar.timeZone
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.isLenient = false
-            formatter.dateFormat = format
-            if let date = formatter.date(from: raw) {
-                return date
-            }
-        }
-        return nil
+        guard let formatter = dateFormatters.first(where: { raw.wholeMatch(of: $0.0) != nil })?.1 else { return nil }
+        return formatter.date(from: raw)
     }
 
     /// Accepts "1234.56", "1234,56" and the Brazilian "1.234,56" thousands format.
     private static func parseAmount(_ raw: String) -> Decimal? {
         var normalized = raw
-        let hasComma = raw.contains(",")
-        let hasDot = raw.contains(".")
-        if hasComma && hasDot {
-            normalized = raw.replacingOccurrences(of: ".", with: "")
-            normalized = normalized.replacingOccurrences(of: ",", with: ".")
-        } else if hasComma {
-            normalized = raw.replacingOccurrences(of: ",", with: ".")
+        if raw.contains(",") {
+            normalized = raw.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
         }
-        guard normalized.range(of: "^[+-]?[0-9]+(\\.[0-9]{1,2})?$", options: .regularExpression) != nil else { return nil }
-        return Decimal(string: normalized, locale: Locale(identifier: "en_US"))
+        return StatementLimits.amount(from: normalized)
     }
 }
