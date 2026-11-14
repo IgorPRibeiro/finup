@@ -37,11 +37,6 @@ enum DedupeKey {
         return "hash:\(hex)"
     }
 
-    /// Before CP1252 support, non-UTF-8 files were decoded as ISO-8859-1,
-    /// which turns bytes 0x80–0x9F (CP1252 "–", "“", "€"…) into C1 control
-    /// characters. Returns the description as it was stored back then, or
-    /// `nil` when it is the same, so rows imported earlier still match.
-    /// Stored keys are never rewritten.
     /// The CSV parser used to read "05/02/25" as year 0025. Returns that
     /// date for a movement in 2000–2099 so rows stored back then still match.
     static func legacyTwoDigitYearDate(_ date: Date) -> Date? {
@@ -53,6 +48,11 @@ enum DedupeKey {
         return calendar.date(from: components)
     }
 
+    /// Before CP1252 support, non-UTF-8 files were decoded as ISO-8859-1,
+    /// which turns bytes 0x80–0x9F (CP1252 "–", "“", "€"…) into C1 control
+    /// characters. Returns the description as it was stored back then, or
+    /// `nil` when it is the same, so rows imported earlier still match.
+    /// Stored keys are never rewritten.
     static func legacyLatin1Description(_ description: String) -> String? {
         guard let bytes = description.data(using: .windowsCP1252),
               let legacy = String(data: bytes, encoding: .isoLatin1),

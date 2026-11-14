@@ -78,7 +78,8 @@ struct OFXStatementParser: StatementParser {
     /// One account per file: a statement mixing accounts would merge their
     /// movements under the single bank/account the user picked.
     /// Only `BANKACCTFROM`/`CCACCTFROM` identify the statement's account;
-    /// `BANKACCTTO`/`CCACCTTO` inside a transfer are the other side.
+    /// `BANKACCTTO`/`CCACCTTO` inside a transfer are the other side. An
+    /// unclosed aggregate (invalid OFX) yields no account and no multi-account check.
     private static func account(in text: String) throws -> StatementAccount? {
         let accounts = (aggregates("BANKACCTFROM", in: text) + aggregates("CCACCTFROM", in: text)).compactMap { block in
             value(for: "ACCTID", in: block).map {
@@ -103,13 +104,16 @@ struct OFXStatementParser: StatementParser {
         return results
     }
 
+    /// One pass: keeps the text outside every closed `<TAG>…</TAG>`.
     private static func removingAggregates(_ tag: String, from text: String) -> String {
-        var result = text
-        while let open = result.range(of: "<\(tag)>", options: .caseInsensitive),
-              let close = result.range(of: "</\(tag)>", options: .caseInsensitive, range: open.upperBound..<result.endIndex) {
-            result.removeSubrange(open.lowerBound..<close.upperBound)
+        var result = ""
+        var searchStart = text.startIndex
+        while let open = text.range(of: "<\(tag)>", options: .caseInsensitive, range: searchStart..<text.endIndex),
+              let close = text.range(of: "</\(tag)>", options: .caseInsensitive, range: open.upperBound..<text.endIndex) {
+            result += text[searchStart..<open.lowerBound]
+            searchStart = close.upperBound
         }
-        return result
+        return result + text[searchStart...]
     }
 
     /// `CHARSET:1252` / `ENCODING:UTF-8` from the SGML header (plain ASCII, before `<OFX>`).
