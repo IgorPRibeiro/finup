@@ -4,6 +4,7 @@ App iOS pessoal (Swift, UIKit + Storyboard, Core Data) para centralizar extratos
 
 ## Regras do projeto
 
+- Alvo de deploy: sempre o iOS mais recente (hoje 27.0). UI nova em SwiftUI com Liquid Glass; sem `#available` para versões antigas.
 - Projeto **pessoal**: não usar contas, recursos, repositórios ou configurações da Globalsys.
 - Sem intermediário de integração bancária. Open Finance direto não é viável sem participação regulada; usar importação OFX/CSV até existir API oficial elegível por banco.
 - Nunca apagar/recriar o store do Core Data nem mudar chaves de dedupe sem autorização.
