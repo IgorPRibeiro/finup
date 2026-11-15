@@ -55,7 +55,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         cover.windowLevel = .alert + 1
         cover.overrideUserInterfaceStyle = .dark
         let screen = UIViewController()
-        screen.view.backgroundColor = .systemBackground
+        screen.view.backgroundColor = .black
         screen.view.accessibilityViewIsModal = true
         let title = UILabel()
         title.text = "Finup"
