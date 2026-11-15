@@ -188,8 +188,16 @@ struct RootView: View {
         }
         .overlay(alignment: .bottom) {
             if path.isEmpty {
-                FloatingBar(tab: $tab, menuOpen: menuOpen, toggleMenu: { setMenu(!menuOpen) }, pick: pick)
+                TabCapsule(tab: $tab)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        // Independent of the capsule: free-floating and draggable. Hidden on
+        // pushed screens and while a sheet is up.
+        .overlay {
+            if path.isEmpty && entry == nil {
+                AddButtonOverlay(menuOpen: menuOpen, toggle: { setMenu(!menuOpen) }, pick: pick)
+                    .transition(.opacity)
             }
         }
         .animation(.smooth(duration: 0.25), value: path.isEmpty)
@@ -267,63 +275,19 @@ enum AddAction: CaseIterable, Identifiable {
     }
 }
 
-/// Tab pill + "+" button; the add menu morphs out of the same glass container.
-private struct FloatingBar: View {
+/// Tab pill, centered at the bottom. The "+" lives apart (`AddButtonOverlay`).
+private struct TabCapsule: View {
     @Binding var tab: RootView.Tab
-    let menuOpen: Bool
-    let toggleMenu: () -> Void
-    let pick: (AddAction) -> Void
-    @Namespace private var glass
 
     var body: some View {
-        GlassEffectContainer(spacing: 16) {
-            VStack(alignment: .trailing, spacing: 14) {
-                if menuOpen {
-                    ForEach(AddAction.allCases) { action in
-                        Button { pick(action) } label: {
-                            HStack(spacing: 12) {
-                                Text(action.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                Image(systemName: action.symbol)
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(action == .income || action == .expense ? .black : .white)
-                                    .frame(width: 56, height: 56)
-                                    .glassEffect(.regular.tint(action.tint).interactive(), in: .circle)
-                                    .glassEffectID(action, in: glass)
-                            }
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(action.accessibilityLabel)
-                    }
-                }
-
-                HStack(spacing: 12) {
-                    HStack(spacing: 4) {
-                        ForEach(RootView.Tab.allCases, id: \.self) { item in
-                            tabButton(item)
-                        }
-                    }
-                    .padding(6)
-                    .glassEffect(.regular, in: .capsule)
-                    .glassEffectID("tabs", in: glass)
-
-                    Button(action: toggleMenu) {
-                        Image(systemName: "plus")
-                            .font(.title2.weight(.semibold))
-                            .rotationEffect(.degrees(menuOpen ? 45 : 0))
-                            .foregroundStyle(.black)
-                            .frame(width: 64, height: 64)
-                            .glassEffect(.regular.tint(.white).interactive(), in: .circle)
-                            .glassEffectID("add", in: glass)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(menuOpen ? "Fechar menu de adicionar" : "Adicionar")
-                    .accessibilityHint("Receita, gasto, voz ou importar extrato")
-                }
+        HStack(spacing: 4) {
+            ForEach(RootView.Tab.allCases, id: \.self) { item in
+                tabButton(item)
             }
         }
+        .padding(6)
+        .glassEffect(.regular, in: .capsule)
+        .frame(maxWidth: 280)
         .padding(.horizontal, 24)
         .padding(.bottom, 8)
         // Like system tab bars: capped size, labels stay readable via VoiceOver.
