@@ -9,13 +9,6 @@ enum FabEdge: String { case leading, trailing }
 
 enum FabDirection { case left, right, up, down }
 
-/// Where the "+" menu unfolds from the button.
-enum FabMenuLayout: Equatable {
-    case above, below
-    /// Not enough height (landscape): items go in a row toward the screen center.
-    case inward
-}
-
 /// What is remembered between launches: an edge and a vertical fraction, so
 /// it survives rotation and other screen sizes.
 struct FabPlacement: Equatable {
@@ -54,12 +47,18 @@ struct FabGeometry {
     static let margin: CGFloat = 16
     /// Tab capsule (64pt) plus its bottom padding (8pt).
     static let tabBand: CGFloat = 72
-    static let menuItem: CGFloat = 56
-    static let menuGap: CGFloat = 14
-    static let menuCount = 4
-    static var menuHeight: CGFloat {
-        CGFloat(menuCount) * menuItem + CGFloat(menuCount - 1) * menuGap
-    }
+    /// "Constelação" menu, designed for a "+" at the bottom-right: bubble
+    /// diameters and centers relative to the "+", in the order
+    /// Gasto, Receita, Voz, Importar.
+    static let bubbleDiameters: [CGFloat] = [64, 56, 52, 48]
+    static let bubbleOffsets: [CGSize] = [
+        CGSize(width: -17, height: -98), CGSize(width: -97, height: -26),
+        CGSize(width: -89, height: -154), CGSize(width: -161, height: -75),
+    ]
+    static let ringDiameters: [CGFloat] = [200, 356]
+    /// Room kept below a bubble for its label, and the gap to the screen edge.
+    static let bubbleLabelRoom: CGFloat = 20
+    static let bubbleInset: CGFloat = 8
 
     let container: CGSize
 
@@ -91,15 +90,19 @@ struct FabGeometry {
         )
     }
 
-    /// Up from the lower half, down from the upper half; sideways when
-    /// neither direction has room for the four items.
-    func menuLayout(for placement: FabPlacement) -> FabMenuLayout {
-        let y = center(for: placement).y
-        let needed = radius + Self.menuGap + Self.menuHeight
-        let fitsAbove = y - needed >= Self.margin
-        let fitsBelow = y + needed <= container.height - Self.tabBand
-        let preferAbove = y > container.height / 2
-        if preferAbove { return fitsAbove ? .above : (fitsBelow ? .below : .inward) }
-        return fitsBelow ? .below : (fitsAbove ? .above : .inward)
+    /// Bubble centers relative to the "+": mirrored horizontally on the left
+    /// edge and vertically in the upper half, then pulled inside the screen.
+    func bubbleOffsets(for placement: FabPlacement) -> [CGSize] {
+        let plus = center(for: placement)
+        let flipX: CGFloat = placement.edge == .leading ? -1 : 1
+        let flipY: CGFloat = plus.y <= container.height / 2 ? -1 : 1
+        return zip(Self.bubbleOffsets, Self.bubbleDiameters).map { offset, diameter in
+            let r = diameter / 2 + Self.bubbleInset
+            let x = plus.x + flipX * offset.width
+            let y = plus.y + flipY * offset.height
+            let cx = min(max(x, r), max(r, container.width - r))
+            let cy = min(max(y, r), max(r, container.height - r - Self.bubbleLabelRoom))
+            return CGSize(width: cx - plus.x, height: cy - plus.y)
+        }
     }
 }

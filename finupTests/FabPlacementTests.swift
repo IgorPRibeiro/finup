@@ -59,17 +59,32 @@ final class FabPlacementTests: XCTestCase {
         XCTAssertEqual(FabPlacement(edge: .leading, fraction: 0.1).moved(.up).fraction, 0)
     }
 
-    func testMenuDirectionFollowsHalfAndFallsBackToSideways() {
-        XCTAssertEqual(phone.menuLayout(for: FabPlacement(edge: .trailing, fraction: 1)), .above)
-        XCTAssertEqual(phone.menuLayout(for: FabPlacement(edge: .trailing, fraction: 0)), .below)
-        XCTAssertEqual(landscape.menuLayout(for: FabPlacement(edge: .trailing, fraction: 0.5)), .inward)
+    func testConstellationMirrorsByEdgeAndHalf() {
+        let bottomRight = phone.bubbleOffsets(for: FabPlacement(edge: .trailing, fraction: 1))
+        XCTAssertEqual(bottomRight[0], FabGeometry.bubbleOffsets[0])
+        let bottomLeft = phone.bubbleOffsets(for: FabPlacement(edge: .leading, fraction: 1))
+        XCTAssertEqual(bottomLeft[3].width, -FabGeometry.bubbleOffsets[3].width)
+        XCTAssertEqual(bottomLeft[3].height, FabGeometry.bubbleOffsets[3].height)
+        let topRight = phone.bubbleOffsets(for: FabPlacement(edge: .trailing, fraction: 0))
+        XCTAssertEqual(topRight[2].height, -FabGeometry.bubbleOffsets[2].height)
     }
 
-    func testMenuBelowNeverCoversTheTabCapsule() {
-        // Tall enough for the menu only if the capsule band were ignored.
-        let tight = FabGeometry(container: CGSize(width: 390, height: 400))
-        let upper = FabPlacement(edge: .leading, fraction: 0)
-        XCTAssertNotEqual(tight.menuLayout(for: upper), .below)
+    func testBubblesStayInsideTheScreenInEveryPlacement() {
+        for size in [CGSize(width: 390, height: 700), CGSize(width: 800, height: 300)] {
+            let g = FabGeometry(container: size)
+            for edge in [FabEdge.leading, .trailing] {
+                for f in stride(from: 0.0, through: 1.0, by: 0.25) {
+                    let p = FabPlacement(edge: edge, fraction: f)
+                    let plus = g.center(for: p)
+                    for (o, d) in zip(g.bubbleOffsets(for: p), FabGeometry.bubbleDiameters) {
+                        XCTAssertGreaterThanOrEqual(plus.x + o.width - d / 2, 0)
+                        XCTAssertLessThanOrEqual(plus.x + o.width + d / 2, size.width)
+                        XCTAssertGreaterThanOrEqual(plus.y + o.height - d / 2, 0)
+                        XCTAssertLessThanOrEqual(plus.y + o.height + d / 2, size.height)
+                    }
+                }
+            }
+        }
     }
 
     func testSwitchingEdgeKeepsFraction() {

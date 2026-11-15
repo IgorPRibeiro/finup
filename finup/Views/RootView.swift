@@ -146,6 +146,7 @@ struct RootView: View {
     @State private var tab: Tab = .home
     @State private var path: [Route] = []
     @State private var menuOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entry: EntrySheet?
     /// Kept here so the Extrato month and filter survive a tab switch.
     @State private var ledgerMonth: Date?
@@ -177,7 +178,7 @@ struct RootView: View {
         }
         .overlay {
             if menuOpen {
-                Color.black.opacity(0.78)
+                Color.black.opacity(0.82)
                     .ignoresSafeArea()
                     .onTapGesture { setMenu(false) }
                     .accessibilityLabel("Fechar menu de adicionar")
@@ -215,7 +216,7 @@ struct RootView: View {
     }
 
     private func setMenu(_ open: Bool) {
-        withAnimation(.snappy(duration: 0.25)) { menuOpen = open }
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy(duration: 0.25)) { menuOpen = open }
     }
 
     private func pick(_ action: AddAction) {
@@ -249,10 +250,10 @@ enum AddAction: CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .income: "plus"
-        case .expense: "minus"
-        case .voice: "mic.fill"
-        case .importStatement: "square.and.arrow.down"
+        case .income: "arrow.down.left"
+        case .expense: "arrow.up.right"
+        case .voice: "waveform"
+        case .importStatement: "arrow.down.doc"
         }
     }
 
@@ -270,7 +271,16 @@ enum AddAction: CaseIterable, Identifiable {
         case .income: Theme.green
         case .expense: Theme.red
         case .voice: Theme.blue
-        case .importStatement: Theme.raised
+        case .importStatement: Theme.secondary
+        }
+    }
+
+    var iconColor: Color {
+        switch self {
+        case .income: Theme.green
+        case .expense: Theme.redText
+        case .voice: Color(hex: 0x64B5FF)
+        case .importStatement: .white
         }
     }
 }
