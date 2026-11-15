@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// What would be saved, before anything is written. Liquid Glass only on the
-/// summary card and the save button; the list stays on a solid background.
+/// What would be saved, before anything is written. Solid cards (as in the
+/// Dark design); Liquid Glass stays on the save button.
 struct StatementReviewView: View {
     let flow: StatementImportFlow
     let preview: ImportPreview
@@ -71,14 +71,14 @@ struct StatementReviewView: View {
             }
 
             VStack(spacing: 8) {
-                total("Entradas", preview.totalCredits)
-                total("Saídas", preview.totalDebits)
-                Divider()
+                total("Entradas", preview.totalCredits, color: Theme.green)
+                total("Saídas", preview.totalDebits, color: Theme.redText)
+                Theme.separator.frame(height: 1)
                 total("Total novo", preview.netTotal, emphasized: true)
             }
         }
         .padding(16)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
     }
 
     private func counter(_ title: String, _ value: Int) -> some View {
@@ -93,12 +93,13 @@ struct StatementReviewView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func total(_ title: String, _ value: Decimal, emphasized: Bool = false) -> some View {
+    private func total(_ title: String, _ value: Decimal, emphasized: Bool = false, color: Color = .white) -> some View {
         HStack {
             Text(title)
             Spacer()
-            Text(ImportFormat.money(value))
+            Text(value == 0 ? ImportFormat.money(0) : Theme.signed(value))
                 .monospacedDigit()
+                .foregroundStyle(value == 0 ? .primary : color)
         }
         .font(emphasized ? .headline : .body)
         .accessibilityElement(children: .combine)
@@ -135,7 +136,7 @@ struct StatementReviewView: View {
                 ForEach(preview.transactionsToImport.indices, id: \.self) { index in
                     row(preview.transactionsToImport[index])
                         .overlay(alignment: .top) {
-                            if index > 0 { Divider().padding(.leading, 16) }
+                            if index > 0 { Theme.separator.frame(height: 1).padding(.leading, 16) }
                         }
                 }
             }
@@ -151,9 +152,10 @@ struct StatementReviewView: View {
             Text(transaction.description)
                 .lineLimit(2)
             Spacer(minLength: 8)
-            Text(ImportFormat.money(transaction.amount))
+            Text(Theme.signed(transaction.amount))
                 .monospacedDigit()
-                .fontWeight(transaction.amount > 0 ? .semibold : .regular)
+                .fontWeight(.semibold)
+                .foregroundStyle(transaction.amount > 0 ? Theme.green : .white)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
