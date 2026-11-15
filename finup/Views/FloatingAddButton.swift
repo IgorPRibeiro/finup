@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// The "+": a free-floating Liquid Glass button over the whole screen. Drag
+/// The "+": a free-floating solid white button over the whole screen. Drag
 /// it anywhere; on release it snaps to the nearest side edge (AssistiveTouch
 /// style) and the spot is remembered. A tap opens the add menu, which unfolds
 /// from the button's current position.
@@ -19,7 +19,6 @@ struct AddButtonOverlay: View {
     /// Resets by itself if the drag is cancelled, so the button can never get stuck.
     @GestureState private var dragTranslation: CGSize?
     @State private var snapCount = 0
-    @Namespace private var glass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var placement: FabPlacement { FabPlacement(storedEdge: storedEdge, fraction: storedFraction) }
@@ -28,13 +27,9 @@ struct AddButtonOverlay: View {
         GeometryReader { proxy in
             let geometry = FabGeometry(container: proxy.size)
             let placement = placement
-            GlassEffectContainer(spacing: 16) {
-                plusButton(geometry, placement)
-                    .overlay(alignment: menuAlignment(geometry, placement)) {
-                        if menuOpen { menu(geometry, placement) }
-                    }
-            }
-            .position(position(geometry, placement))
+            plusButton(geometry, placement)
+                .background { constellation(geometry, placement) }
+                .position(position(geometry, placement))
         }
         // Like system tab bars: capped size, labels stay readable via VoiceOver.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -52,11 +47,12 @@ struct AddButtonOverlay: View {
     private func plusButton(_ geometry: FabGeometry, _ placement: FabPlacement) -> some View {
         Image(systemName: "plus")
             .font(.title2.weight(.semibold))
-            .rotationEffect(.degrees(menuOpen ? 45 : 0))
+            .rotationEffect(.degrees(menuOpen && !reduceMotion ? 135 : 0))
+            .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.35), value: menuOpen)
             .foregroundStyle(.black)
             .frame(width: FabGeometry.diameter, height: FabGeometry.diameter)
-            .glassEffect(.regular.tint(.white).interactive(), in: .circle)
-            .glassEffectID("add", in: glass)
+            .background(.white, in: .circle)
+            .shadow(color: .white.opacity(0.25), radius: 14)
             .contentShape(.circle)
             .onTapGesture(perform: toggle)
             .gesture(drag(geometry, placement), isEnabled: !menuOpen)
@@ -99,82 +95,78 @@ struct AddButtonOverlay: View {
         snapCount += 1
     }
 
-    // MARK: - Menu
+    // MARK: - Menu (Constelação)
 
-    private func menuAlignment(_ geometry: FabGeometry, _ placement: FabPlacement) -> Alignment {
-        let trailing = placement.edge == .trailing
-        switch geometry.menuLayout(for: placement) {
-        case .above: return trailing ? .topTrailing : .topLeading
-        case .below: return trailing ? .bottomTrailing : .bottomLeading
-        case .inward: return trailing ? .trailing : .leading
+    /// Gasto, Receita, Voz, Importar: the order of `FabGeometry.bubbleOffsets`.
+    private static let order: [AddAction] = [.expense, .income, .voice, .importStatement]
+
+    private func constellation(_ geometry: FabGeometry, _ placement: FabPlacement) -> some View {
+        let offsets = geometry.bubbleOffsets(for: placement)
+        let visible = menuOpen
+        return ZStack {
+            ForEach(Array(FabGeometry.ringDiameters.enumerated()), id: \.offset) { _, d in
+                Circle()
+                    .strokeBorder(Theme.raised, lineWidth: 1)
+                    .frame(width: d, height: d)
+                    .scaleEffect(visible || reduceMotion ? 1 : 0.4)
+                    .opacity(visible ? 1 : 0)
+                    .animation(reduceMotion ? fade : .easeOut(duration: visible ? 0.5 : 0.2), value: visible)
+            }
+            ForEach(Array(Self.order.enumerated()), id: \.element) { i, action in
+                bubble(action, index: i, offset: offsets[i], visible: visible)
+            }
         }
+        .frame(width: FabGeometry.diameter, height: FabGeometry.diameter)
+        .allowsHitTesting(visible)
+        .accessibilityHidden(!visible)
+        .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder private func menu(_ geometry: FabGeometry, _ placement: FabPlacement) -> some View {
-        let trailing = placement.edge == .trailing
-        // The item closest to the button is always "Importar".
-        switch geometry.menuLayout(for: placement) {
-        case .above:
-            VStack(alignment: trailing ? .trailing : .leading, spacing: FabGeometry.menuGap) {
-                ForEach(AddAction.allCases) { item($0, trailing: trailing) }
-            }
-            .fixedSize()
-            .offset(x: trailing ? -4 : 4, y: -(FabGeometry.menuHeight + FabGeometry.menuGap))
-        case .below:
-            VStack(alignment: trailing ? .trailing : .leading, spacing: FabGeometry.menuGap) {
-                ForEach(AddAction.allCases.reversed()) { item($0, trailing: trailing) }
-            }
-            .fixedSize()
-            .offset(x: trailing ? -4 : 4, y: FabGeometry.menuHeight + FabGeometry.menuGap)
-        case .inward:
-            let actions = trailing ? AddAction.allCases : AddAction.allCases.reversed()
-            HStack(spacing: FabGeometry.menuGap) {
-                ForEach(Array(actions)) { stackedItem($0) }
-            }
-            .fixedSize()
-            .offset(x: (trailing ? -1 : 1) * (FabGeometry.diameter + FabGeometry.menuGap))
-        }
-    }
+    private var fade: Animation { .easeInOut(duration: 0.15) }
 
-    /// Label faces the screen center: left of the circle on the right edge, and vice versa.
-    private func item(_ action: AddAction, trailing: Bool) -> some View {
-        Button { pick(action) } label: {
-            HStack(spacing: 12) {
-                if trailing { label(action) }
-                circle(action)
-                if !trailing { label(action) }
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(action.accessibilityLabel)
-    }
-
-    private func stackedItem(_ action: AddAction) -> some View {
-        Button { pick(action) } label: {
+    private func bubble(_ action: AddAction, index: Int, offset: CGSize, visible: Bool) -> some View {
+        let d = FabGeometry.bubbleDiameters[index]
+        let pop: Animation = reduceMotion ? fade
+            : visible ? .timingCurve(0.34, 1.56, 0.64, 1, duration: 0.5).delay(Double(index) * 0.05)
+            : .easeIn(duration: 0.18)
+        return Button { pick(action) } label: {
             VStack(spacing: 4) {
-                circle(action)
-                label(action)
+                floating(index: index, active: visible) {
+                    Image(systemName: action.symbol)
+                        .font(.system(size: d * 0.42, weight: .bold))
+                        .foregroundStyle(action.iconColor)
+                        .frame(width: d, height: d)
+                        .background(Theme.card, in: .circle)
+                        .overlay(Circle().strokeBorder(action.tint, lineWidth: 1.5))
+                        .shadow(color: action.tint.opacity(0.4), radius: 12)
+                }
+                Text(action.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
             }
             .frame(width: 72)
+            .frame(minHeight: 44)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(action.accessibilityLabel)
+        .accessibilitySortPriority(action == .income ? 4 : action == .expense ? 3 : action == .voice ? 2 : 1)
+        // Popped out of the "+" centre; the label hangs below the bubble.
+        .offset(x: visible || reduceMotion ? offset.width : 0, y: (visible || reduceMotion ? offset.height : 0) + 9.5)
+        .scaleEffect(visible || reduceMotion ? 1 : 0.2)
+        .opacity(visible ? 1 : 0)
+        .animation(pop, value: visible)
     }
 
-    private func label(_ action: AddAction) -> some View {
-        Text(action.title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-    }
-
-    private func circle(_ action: AddAction) -> some View {
-        Image(systemName: action.symbol)
-            .font(.title3.weight(.semibold))
-            .foregroundStyle(action == .income || action == .expense ? .black : .white)
-            .frame(width: FabGeometry.menuItem, height: FabGeometry.menuItem)
-            .glassEffect(.regular.tint(action.tint).interactive(), in: .circle)
-            .glassEffectID(action, in: glass)
+    /// ±5pt vertical drift, 3.2s ease-in-out, out of phase per bubble. Off when closed or Reduce Motion.
+    @ViewBuilder private func floating<C: View>(index: Int, active: Bool, @ViewBuilder _ content: @escaping () -> C) -> some View {
+        if active && !reduceMotion {
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate / 3.2 - Double(index) * 0.25
+                content().offset(y: -2.5 * (1 - cos(2 * .pi * t)))
+            }
+        } else {
+            content()
+        }
     }
 }
