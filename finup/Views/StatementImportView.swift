@@ -28,6 +28,8 @@ struct StatementImportView: View {
                 .onChange(of: phaseKey) { UIAccessibility.post(notification: .screenChanged, argument: nil) }
         }
         .interactiveDismissDisabled(flow.isWorking)
+        .preferredColorScheme(.dark)
+        .tint(Theme.blue)
         .environment(\.locale, ImportFormat.locale)
     }
 

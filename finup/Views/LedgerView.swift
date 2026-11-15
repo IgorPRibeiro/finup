@@ -12,6 +12,9 @@ struct LedgerView: View {
     /// First day of the month shown; `nil` = month of the latest movement.
     @Binding var selectedMonth: Date?
     @Binding var filter: Filter
+    @State private var query = ""
+    @State private var searching = false
+    @FocusState private var searchFocused: Bool
 
     enum Filter: String, CaseIterable { case all = "Todos", income = "Entradas", spending = "Saídas" }
 
@@ -25,11 +28,7 @@ struct LedgerView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Extrato")
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, 4)
-                    .padding(.top, 16)
+                header
                 monthSwitcher
                 balance
                 categories
@@ -45,8 +44,11 @@ struct LedgerView: View {
                 }
                 .pickerStyle(.segmented)
 
-                if days.isEmpty {
-                    Text("Nenhum lançamento neste mês.")
+                if store.loadFailed {
+                    UnavailableNote(text: "Os dados ainda não estão disponíveis. Desbloqueie o aparelho e abra o app de novo.")
+                        .card(radius: 18)
+                } else if days.isEmpty {
+                    Text(query.isEmpty ? "Nenhum lançamento neste mês." : "Nada encontrado para “\(query)” neste mês.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
                         .card(radius: 18)
@@ -64,11 +66,64 @@ struct LedgerView: View {
     }
 
     private func matches(_ movement: Movement) -> Bool {
-        switch filter {
+        let kind = switch filter {
         case .all: true
         case .income: movement.amount > 0
         case .spending: movement.amount < 0
         }
+        return kind && Self.matches(movement, query: query)
+    }
+
+    /// Local search over description and amount ("mercado", "204,4", "1850").
+    /// Case/accent-insensitive; dots are ignored so "1.850" and "1850" both work.
+    static func matches(_ movement: Movement, query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return true }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        if movement.title.range(of: q, options: options) != nil { return true }
+        let amount = ImportFormat.money(abs(movement.amount)).replacingOccurrences(of: ".", with: "")
+        return amount.contains(q.replacingOccurrences(of: ".", with: ""))
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Extrato")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        searching.toggle()
+                        if !searching { query = "" }
+                    }
+                } label: {
+                    Image(systemName: searching ? "xmark" : "magnifyingglass")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .background(Theme.card, in: .circle)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(searching ? "Fechar busca" : "Buscar lançamentos")
+            }
+            if searching {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.secondary).accessibilityHidden(true)
+                    TextField("Descrição ou valor", text: $query)
+                        .focused($searchFocused)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Theme.card, in: .rect(cornerRadius: 12))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                .onAppear { searchFocused = true }
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 16)
     }
 
     // MARK: - Month
@@ -115,7 +170,7 @@ struct LedgerView: View {
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Saldo de \(monthName)").font(.subheadline).foregroundStyle(Theme.secondary)
-                BigAmount(value: balance.leftover)
+                BigAmount(value: balance.leftover, size: 38)
                 if let note = Self.savingsNote(balance) {
                     Text(note.text)
                         .font(.footnote.weight(.semibold))
@@ -169,7 +224,7 @@ struct LedgerView: View {
         let net = items.reduce(Decimal(0)) { $0 + $1.amount }
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(Self.dayTitle(day)).font(.footnote.weight(.semibold))
+                Text(Self.dayTitle(day).uppercased(with: ImportFormat.locale)).font(.footnote.weight(.semibold)).tracking(0.5)
                 Spacer()
                 Text(Theme.signed(net)).font(.footnote.monospacedDigit())
             }

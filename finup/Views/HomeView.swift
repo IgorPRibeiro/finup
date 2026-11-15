@@ -64,10 +64,16 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var recent: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Últimos lançamentos").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-            Spacer()
-            LinkButton("Ver tudo", action: showLedger)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Últimos lançamentos").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                LinkButton("Ver tudo", action: showLedger)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Últimos lançamentos").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                LinkButton("Ver tudo", action: showLedger)
+            }
         }
         .padding(.horizontal, 4)
 
@@ -148,13 +154,21 @@ struct BalanceCard: View {
 /// "R$ 3.211" with the cents dimmed, as in the design.
 struct BigAmount: View {
     let value: Decimal
+    /// 44pt on Início, 38pt on Extrato (design), scaled with Dynamic Type.
+    @ScaledMetric private var size: CGFloat
+
+    init(value: Decimal, size: CGFloat = 44) {
+        self.value = value
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .largeTitle)
+    }
 
     var body: some View {
         let text = ImportFormat.money(value)
         let parts = text.split(separator: ",", maxSplits: 1)
         let cents = parts.count == 2 ? Text(",\(parts[1])").foregroundStyle(Theme.secondary) : Text("")
         Text("\(String(parts.first ?? ""))\(cents)")
-            .font(.system(.largeTitle, weight: .bold).monospacedDigit())
+            .font(.system(size: size, weight: .bold).monospacedDigit())
+            .tracking(-size * 0.03)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .accessibilityLabel(text)
@@ -167,6 +181,8 @@ struct SpendingCard: View {
     let store: FinanceStore
     let showLedger: () -> Void
     @State private var period: SpendingPeriod = .day
+    /// Chart grows with Dynamic Type; axis labels are capped so they never overlap.
+    @ScaledMetric(relativeTo: .caption) private var chartHeight: CGFloat = 172
 
     var body: some View {
         let buckets = SpendingSummary.buckets(store.points, period: period, endingAt: store.reference)
@@ -197,7 +213,8 @@ struct SpendingCard: View {
                     bar(bucket, isLast: index == buckets.count - 1, peak: peak)
                 }
             }
-            .frame(height: 172)
+            .frame(height: min(chartHeight, 260))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .card()
     }
@@ -212,7 +229,7 @@ struct SpendingCard: View {
             RoundedRectangle(cornerRadius: 8)
                 .fill(isLast ? Theme.red : (bucket.spent == peak && peak > 0 ? Theme.strong : Theme.muted))
                 .frame(maxWidth: 30)
-                .frame(height: max(4, 118 * ratio))
+                .frame(height: max(4, (min(chartHeight, 260) - 62) * ratio))
             Text(label(bucket.start))
                 .font(.caption)
                 .fontWeight(isLast ? .semibold : .regular)
@@ -266,10 +283,12 @@ struct MovementRow: View {
     let movement: Movement
     let meta: String
     var badge: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let isIncome = movement.amount > 0
-        HStack(spacing: 12) {
+        let stacked = typeSize.isAccessibilitySize
+        HStack(alignment: stacked ? .top : .center, spacing: 12) {
             Image(systemName: isIncome ? "arrow.down.left" : "arrow.up.right")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(isIncome ? Theme.green : Theme.tertiary)
@@ -279,9 +298,9 @@ struct MovementRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(movement.title)
                     .font(.body.weight(.semibold))
-                    .lineLimit(1)
+                    .lineLimit(stacked ? nil : 1)
                 HStack(spacing: 6) {
-                    Text(meta).lineLimit(1)
+                    Text(meta).lineLimit(stacked ? nil : 1)
                     if let badge {
                         Text(badge)
                             .font(.caption2.weight(.semibold))
@@ -293,15 +312,22 @@ struct MovementRow: View {
                 }
                 .font(.footnote)
                 .foregroundStyle(Theme.secondary)
+                if stacked { amountText(isIncome) }
             }
-            Spacer(minLength: 8)
-            Text(Theme.signed(movement.amount))
-                .font(.body.weight(.semibold).monospacedDigit())
-                .foregroundStyle(isIncome ? Theme.green : .white)
+            if !stacked {
+                Spacer(minLength: 8)
+                amountText(isIncome)
+            }
         }
         .padding(.vertical, 12)
         .frame(minHeight: 68)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(movement.title), \(isIncome ? "entrada" : "saída") de \(ImportFormat.money(abs(movement.amount))), \(meta)")
+    }
+
+    private func amountText(_ isIncome: Bool) -> some View {
+        Text(Theme.signed(movement.amount))
+            .font(.body.weight(.semibold).monospacedDigit())
+            .foregroundStyle(isIncome ? Theme.green : .white)
     }
 }
