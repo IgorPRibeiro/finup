@@ -45,7 +45,11 @@ struct StatementImportView: View {
             ImportErrorView(flow: flow, error: error)
         case .done(let count):
             ContentUnavailableView {
-                Label("Importação concluída", systemImage: "checkmark.circle")
+                Label {
+                    Text("Importação concluída")
+                } icon: {
+                    Image(systemName: "checkmark.circle").foregroundStyle(Theme.green)
+                }
             } description: {
                 Text(count == 1 ? "1 lançamento salvo." : "\(count) lançamentos salvos.")
             } actions: {
