@@ -53,6 +53,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene, privacyCover == nil else { return }
         let cover = UIWindow(windowScene: windowScene)
         cover.windowLevel = .alert + 1
+        cover.overrideUserInterfaceStyle = .dark
         let screen = UIViewController()
         screen.view.backgroundColor = .systemBackground
         screen.view.accessibilityViewIsModal = true

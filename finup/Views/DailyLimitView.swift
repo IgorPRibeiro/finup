@@ -10,6 +10,7 @@ import SwiftUI
 struct DailyLimitView: View {
     let store: FinanceStore
     @State private var limit = 100
+    @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 60
 
     private static let step = 10
     private static let presets = [50, 100, 150, 200, 250]
@@ -27,7 +28,7 @@ struct DailyLimitView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text("R$").font(.title2.weight(.semibold)).foregroundStyle(Theme.secondary)
                             Text("\(limit)")
-                                .font(.system(size: 60, weight: .bold).monospacedDigit())
+                                .font(.system(size: amountSize, weight: .bold).monospacedDigit())
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.5)
                                 .contentTransition(.numericText())

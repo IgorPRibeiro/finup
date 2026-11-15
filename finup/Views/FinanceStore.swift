@@ -4,7 +4,7 @@
 //
 
 import CoreData
-import Foundation
+import UIKit
 
 /// One imported movement, copied out of Core Data for the SwiftUI screens.
 struct Movement: Identifiable, Equatable {
@@ -40,51 +40,75 @@ struct ImportBatch: Identifiable, Equatable {
 final class FinanceStore {
     private(set) var movements: [Movement] = []
     private(set) var loadFailed = false
+    /// Derived once per reload, not on every `body`.
+    private(set) var points: [(date: Date, amount: Decimal)] = []
+    private(set) var batches: [ImportBatch] = []
+    private(set) var spentToday: Decimal = 0
+    /// The user's local day (UTC midnight); refreshed on reload, so "Hoje"
+    /// follows midnight once the app becomes active again.
+    private(set) var today = FinanceStore.today()
 
     @ObservationIgnored private let context: NSManagedObjectContext
-    @ObservationIgnored private var observer: Task<Void, Never>?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init(context: NSManagedObjectContext) {
         self.context = context
         reload()
-        observer = Task { [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: .init("StatementImported")) {
-                self?.reload()
+        // Block observers (not an async sequence) so a post right after
+        // launch (demo seed, protected data available) is never missed.
+        let names: [Notification.Name] = [.init("StatementImported"), UIApplication.didBecomeActiveNotification,
+                                          UIApplication.significantTimeChangeNotification]
+        observers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reload() }
             }
         }
     }
 
     func reload() {
+        today = Self.today()
+        // Fetching with no store open (device locked before first unlock) is
+        // not a Swift error; wait for the next reload instead.
+        guard context.persistentStoreCoordinator?.persistentStores.isEmpty == false else {
+            loadFailed = true
+            return
+        }
         let request = NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false), NSSortDescriptor(key: "createdAt", ascending: false)]
         do {
-            movements = try context.fetch(request).compactMap { row in
+            let fetched = try context.fetch(request).compactMap { row -> Movement? in
                 guard let date = row.date else { return nil }
                 return Movement(
                     id: row.objectID, date: date, amount: row.amount?.decimalValue ?? 0,
                     title: row.transactionDescription ?? "", bankName: row.bankName ?? "",
-                    accountLabel: row.accountLabel, batchID: row.importBatchID ?? UUID(),
+                    accountLabel: row.accountLabel, batchID: row.importBatchID ?? Self.unbatched,
                     importedAt: row.createdAt ?? date
                 )
             }
             loadFailed = false
+            guard fetched != movements else {
+                spentToday = Self.spent(on: today, in: fetched)
+                return
+            }
+            movements = fetched
+            points = fetched.map { ($0.date, $0.amount) }
+            batches = Self.batches(fetched)
+            spentToday = Self.spent(on: today, in: fetched)
         } catch {
             loadFailed = true
         }
     }
 
-    /// Latest movement's day: charts and the month balance end there, so an
-    /// older statement still shows up instead of an empty current month.
-    var reference: Date { movements.first?.date ?? Self.today() }
+    /// Rows saved without a batch id share one stable group.
+    private static let unbatched = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 
-    var points: [(date: Date, amount: Decimal)] { movements.map { ($0.date, $0.amount) } }
+    /// Latest movement's day, never in the future: charts and the month
+    /// balance end there, so an older statement still shows up instead of
+    /// an empty current month.
+    var reference: Date { min(movements.first?.date ?? today, today) }
 
-    var batches: [ImportBatch] { Self.batches(movements) }
-
-    /// What was spent on the user's current local day.
-    var spentToday: Decimal {
-        let today = Self.today()
-        return movements.filter { $0.date == today && $0.amount < 0 }.reduce(0) { $0 - $1.amount }
+    static func spent(on day: Date, in movements: [Movement]) -> Decimal {
+        movements.filter { $0.date == day && $0.amount < 0 }.reduce(0) { $0 - $1.amount }
     }
 
     // MARK: - Pure helpers

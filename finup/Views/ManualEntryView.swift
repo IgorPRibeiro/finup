@@ -18,6 +18,7 @@ struct ManualEntryView: View {
     @State private var date = Date()
     @State private var repeats = false
     @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 56
 
     private var color: Color { kind == .income ? Theme.green : Theme.red }
 
@@ -70,7 +71,7 @@ struct ManualEntryView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("R$").font(.title2.weight(.semibold)).foregroundStyle(Theme.secondary)
                 Text(Self.amountText(cents))
-                    .font(.system(size: 56, weight: .bold).monospacedDigit())
+                    .font(.system(size: amountSize, weight: .bold).monospacedDigit())
                     .foregroundStyle(cents == 0 ? Theme.secondary : .white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
