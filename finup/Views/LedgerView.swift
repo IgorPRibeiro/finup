@@ -10,8 +10,8 @@ import SwiftUI
 struct LedgerView: View {
     let store: FinanceStore
     /// First day of the month shown; `nil` = month of the latest movement.
-    @State private var selectedMonth: Date?
-    @State private var filter: Filter = .all
+    @Binding var selectedMonth: Date?
+    @Binding var filter: Filter
 
     enum Filter: String, CaseIterable { case all = "Todos", income = "Entradas", spending = "Saídas" }
 

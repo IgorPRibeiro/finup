@@ -84,7 +84,7 @@ struct ImportHubView: View {
     private func chip(_ text: String, enabled: Bool = true) -> some View {
         Text(text)
             .font(.caption.weight(.bold))
-            .foregroundStyle(enabled ? Theme.tertiary : Theme.strong)
+            .foregroundStyle(enabled ? Theme.tertiary : Theme.secondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(Theme.card, in: .rect(cornerRadius: 8))

@@ -147,6 +147,9 @@ struct RootView: View {
     @State private var path: [Route] = []
     @State private var menuOpen = false
     @State private var entry: EntrySheet?
+    /// Kept here so the Extrato month and filter survive a tab switch.
+    @State private var ledgerMonth: Date?
+    @State private var ledgerFilter: LedgerView.Filter = .all
 
     enum Tab: String, CaseIterable { case home = "Início", ledger = "Extrato" }
 
@@ -155,9 +158,10 @@ struct RootView: View {
             Group {
                 switch tab {
                 case .home: HomeView(store: store, open: { path.append($0) }, showLedger: { tab = .ledger })
-                case .ledger: LedgerView(store: store)
+                case .ledger: LedgerView(store: store, selectedMonth: $ledgerMonth, filter: $ledgerFilter)
                 }
             }
+            .accessibilityHidden(menuOpen)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
                 switch route {
@@ -178,6 +182,7 @@ struct RootView: View {
                     .onTapGesture { setMenu(false) }
                     .accessibilityLabel("Fechar menu de adicionar")
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.escape) { setMenu(false) }
                     .transition(.opacity)
             }
         }
