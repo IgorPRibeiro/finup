@@ -1,6 +1,6 @@
 # Finup
 
-App iOS pessoal (Swift, UIKit + Storyboard, Core Data) para centralizar extratos de bancos brasileiros. Plano completo em `PLANO.md`.
+App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar extratos de bancos brasileiros. Plano completo em `PLANO.md`.
 
 ## Regras do projeto
 
@@ -15,8 +15,11 @@ App iOS pessoal (Swift, UIKit + Storyboard, Core Data) para centralizar extratos
 - `finup/Services/Import/` — parsers CSV/OFX, `TransactionImporter`, dedupe.
 - `finup/Persistence/PersistenceController.swift` — stack Core Data (modelo compartilhado).
 - `finup/Controllers/StatementImportCoordinator.swift` — fluxo: banco + conta/cartão → seletor de arquivo → revisão → salvar.
-- `finup/Controllers/HomeViewController.swift` — Home: dashboard (table header) + lista de lançamentos.
-- `finup/Views/HomeDashboardView.swift` — SwiftUI + Swift Charts: sobra do mês (entradas − saídas) e gastos por dia/semana/mês.
+- `finup/SceneDelegate.swift` — janela com `RootView` (SwiftUI) e o coordinator de importação.
+- `finup/Views/RootView.swift` — tema "Finup — Dark", barra flutuante Início/Extrato e menu + em Liquid Glass.
+- `finup/Views/FinanceStore.swift` — leitura (só leitura) do Core Data para as telas; recarrega em `StatementImported`.
+- `finup/Views/HomeView.swift`, `LedgerView.swift`, `ImportHubView.swift` — Início, Extrato, Importar (dados reais).
+- `finup/Views/ManualEntryView.swift`, `DailyLimitView.swift` — receita/gasto, voz e limite: só UI (sem persistência ainda).
 - `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo).
 - `finupTests/` — XCTests (parsers, dedupe, importer, SQLite reaberto, limite mensal).
 

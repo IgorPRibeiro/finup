@@ -1,0 +1,79 @@
+import XCTest
+import CoreData
+@testable import finup
+
+@MainActor
+final class RedesignLogicTests: XCTestCase {
+    private let utc = SpendingSummary.calendar
+
+    private func day(_ y: Int, _ m: Int, _ d: Int) -> Date {
+        utc.date(from: DateComponents(year: y, month: m, day: d))!
+    }
+
+    private func movement(_ date: Date, _ amount: Decimal, batch: UUID, importedAt: Date = .now) -> Movement {
+        Movement(id: NSManagedObjectID(), date: date, amount: amount, title: "x", bankName: "Banco",
+                 accountLabel: "Conta", batchID: batch, importedAt: importedAt)
+    }
+
+    func testBatchesAggregateAndSortNewestFirst() {
+        let old = UUID(), new = UUID()
+        let movements = [
+            movement(day(2026, 10, 3), -50, batch: old, importedAt: .distantPast),
+            movement(day(2026, 11, 1), 1000, batch: new),
+            movement(day(2026, 11, 5), -20.5, batch: new),
+        ]
+        let batches = FinanceStore.batches(movements)
+        XCTAssertEqual(batches.map(\.id), [new, old])
+        XCTAssertEqual(batches[0].count, 2)
+        XCTAssertEqual(batches[0].credits, 1000)
+        XCTAssertEqual(batches[0].debits, 20.5)
+        XCTAssertEqual(batches[0].firstDay, day(2026, 11, 1))
+        XCTAssertEqual(batches[0].lastDay, day(2026, 11, 5))
+    }
+
+    func testDaysKeepOnlyTheMonthNewestFirst() {
+        let batch = UUID()
+        let movements = [day(2026, 11, 2), day(2026, 11, 9), day(2026, 11, 9), day(2026, 10, 31)].map { movement($0, -1, batch: batch) }
+        let days = FinanceStore.days(movements, inMonthOf: day(2026, 11, 20))
+        XCTAssertEqual(days.map(\.day), [day(2026, 11, 9), day(2026, 11, 2)])
+        XCTAssertEqual(days[0].items.count, 2)
+    }
+
+    func testTodayUsesTheLocalCalendarDay() {
+        var saoPaulo = Calendar(identifier: .gregorian)
+        saoPaulo.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
+        // 15/11 01:00 in São Paulo is already 15/11 04:00 UTC; 14/11 22:00 local is 15/11 01:00 UTC.
+        let lateEvening = saoPaulo.date(from: DateComponents(year: 2026, month: 11, day: 14, hour: 22))!
+        XCTAssertEqual(FinanceStore.today(now: lateEvening, calendar: saoPaulo), day(2026, 11, 14))
+    }
+
+    func testSavingsNote() {
+        XCTAssertNil(LedgerView.savingsNote(MonthBalance(income: 0, spent: 10)))
+        XCTAssertEqual(LedgerView.savingsNote(MonthBalance(income: 200, spent: 100))?.good, true)
+        let over = LedgerView.savingsNote(MonthBalance(income: 100, spent: 150))
+        XCTAssertEqual(over?.good, false)
+        XCTAssertTrue(over?.text.contains("50,00") == true)
+    }
+
+    func testKeypadWorksInCents() {
+        var cents = 0
+        for key in ["4", "5", "9", "0"] { cents = ManualEntryView.press(key, on: cents) }
+        XCTAssertEqual(cents, 4590)
+        XCTAssertEqual(ManualEntryView.amountText(cents), "45,90")
+        XCTAssertEqual(ManualEntryView.press("del", on: cents), 459)
+        XCTAssertEqual(ManualEntryView.press("00", on: 12), 1200)
+        XCTAssertEqual(ManualEntryView.press("9", on: 999_999_999), 999_999_999, "capped")
+    }
+
+    func testDailyLimitStatus() {
+        XCTAssertEqual(DailyLimitView.status(spent: 40, limit: 100).fraction, 0.4, accuracy: 0.001)
+        let over = DailyLimitView.status(spent: 120, limit: 100)
+        XCTAssertEqual(over.fraction, 1)
+        XCTAssertTrue(over.text.contains("passou"))
+    }
+
+    func testCompactBarLabel() {
+        XCTAssertEqual(SpendingCard.compact(204.4), "R$ 204")
+        XCTAssertEqual(SpendingCard.compact(1874), "R$ 1,9 mil")
+    }
+}
