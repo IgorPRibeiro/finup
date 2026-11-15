@@ -79,6 +79,7 @@ struct AddButtonOverlay: View {
 
     private func move(_ direction: FabDirection, _ placement: FabPlacement) {
         let target = placement.moved(direction)
+        guard !menuOpen else { return }
         guard target != placement else {
             AccessibilityNotification.Announcement("Não dá para mover mais nessa direção").post()
             return
@@ -108,6 +109,7 @@ struct AddButtonOverlay: View {
                 Circle()
                     .strokeBorder(Theme.raised, lineWidth: 1)
                     .frame(width: d, height: d)
+                    .allowsHitTesting(false)
                     .scaleEffect(visible || reduceMotion ? 1 : 0.4)
                     .opacity(visible ? 1 : 0)
                     .animation(reduceMotion ? fade : .easeOut(duration: visible ? 0.5 : 0.2), value: visible)
@@ -120,6 +122,7 @@ struct AddButtonOverlay: View {
         .allowsHitTesting(visible)
         .accessibilityHidden(!visible)
         .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape, toggle)
     }
 
     private var fade: Animation { .easeInOut(duration: 0.15) }
