@@ -235,7 +235,7 @@ struct LedgerView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, movement in
-                    MovementRow(movement: movement, meta: movement.source, badge: "Importado")
+                    MovementRow(movement: movement, meta: movement.source, badge: movement.isVoiceEntry ? "Voz" : "Importado")
                         .overlay(alignment: .top) {
                             if index > 0 { Theme.separator.frame(height: 1).padding(.leading, 52) }
                         }

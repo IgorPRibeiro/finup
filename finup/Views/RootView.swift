@@ -158,7 +158,7 @@ struct RootView: View {
         NavigationStack(path: $path) {
             Group {
                 switch tab {
-                case .home: HomeView(store: store, open: { path.append($0) }, showLedger: { tab = .ledger })
+                case .home: HomeView(store: store, open: { path.append($0) }, showLedger: { tab = .ledger }, openVoice: { entry = .voice })
                 case .ledger: LedgerView(store: store, selectedMonth: $ledgerMonth, filter: $ledgerFilter)
                 }
             }
