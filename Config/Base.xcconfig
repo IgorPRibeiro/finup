@@ -1,0 +1,6 @@
+// Configuração base da finup-api (fora de finup/ para nunca embarcar no .app).
+// Sobrescreva localmente em Config/Secrets.local.xcconfig (ignorado pelo git).
+FINUP_API_BASE_URL =
+FINUP_DEBUG_API_TOKEN =
+
+#include? "Secrets.local.xcconfig"
