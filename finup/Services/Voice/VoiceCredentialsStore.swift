@@ -177,7 +177,7 @@ final class KeychainVoiceCredentialsStore: VoiceCredentialsStoring, Sendable {
         }
     }
 
-    private func decodeCredentials(from data: Data) throws -> VoiceAPICredentials {
+    func decodeCredentials(from data: Data) throws -> VoiceAPICredentials {
         let payload: StoredPayload
         do {
             payload = try JSONDecoder().decode(StoredPayload.self, from: data)
@@ -186,7 +186,7 @@ final class KeychainVoiceCredentialsStore: VoiceCredentialsStoring, Sendable {
         }
 
         let trimmedToken = payload.token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedToken.isEmpty else {
+        guard !trimmedToken.isEmpty, !trimmedToken.contains(where: \.isNewline) else {
             throw VoiceAPIError.missingConfiguration
         }
         let validatedURL = try VoiceEndpointValidator.validate(baseURLString: payload.baseURL)
@@ -197,7 +197,8 @@ final class KeychainVoiceCredentialsStore: VoiceCredentialsStoring, Sendable {
         guard let fallbackBaseURLString,
               let fallbackToken,
               !fallbackBaseURLString.isEmpty,
-              !fallbackToken.isEmpty else {
+              !fallbackToken.isEmpty,
+              !fallbackToken.contains(where: \.isNewline) else {
             return nil
         }
         let validatedURL = try VoiceEndpointValidator.validate(baseURLString: fallbackBaseURLString)
