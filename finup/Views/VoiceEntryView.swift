@@ -106,6 +106,7 @@ final class VoiceEntryFlow {
 
     private(set) var phase: Phase = .idle
     private(set) var elapsedSeconds: TimeInterval = 0
+    private(set) var isStoppingRecording = false
     private(set) var isSaving = false
     private(set) var didSave = false
     private(set) var saveErrorMessage: String?
@@ -139,6 +140,11 @@ final class VoiceEntryFlow {
         self.entryStore = entryStore
         self.notificationCenter = notificationCenter
         self.configuredBaseURL = (try? credentialsStore.load())?.baseURL.absoluteString
+    }
+
+    deinit {
+        timerTask?.cancel()
+        uploadTask?.cancel()
     }
 
     var hasPendingAudio: Bool {
@@ -218,7 +224,9 @@ final class VoiceEntryFlow {
 
     func finishRecording() async {
         stopTimer()
-        guard case .recording = phase else { return }
+        guard case .recording = phase, !isStoppingRecording else { return }
+        isStoppingRecording = true
+        defer { isStoppingRecording = false }
 
         do {
             let data = try await recorder.stopRecording()
@@ -234,6 +242,7 @@ final class VoiceEntryFlow {
 
     func cancelRecording() {
         stopTimer()
+        isStoppingRecording = false
         recorder.cancelRecording()
         elapsedSeconds = 0
         pendingAudioData = nil
@@ -243,6 +252,7 @@ final class VoiceEntryFlow {
     func resetToIdle() {
         stopTimer()
         cancelUploadTask()
+        isStoppingRecording = false
         if recorder.isRecording {
             recorder.cancelRecording()
         }
@@ -812,11 +822,13 @@ struct VoiceEntryView: View {
                         Task { await flow.finishRecording() }
                     }
                     .buttonStyle(PrimaryButtonStyle())
+                    .disabled(flow.isStoppingRecording)
 
                     Button("Cancelar") {
                         flow.cancelRecording()
                     }
                     .buttonStyle(SecondaryButtonStyle())
+                    .disabled(flow.isStoppingRecording)
                 }
             }
             .padding(16)

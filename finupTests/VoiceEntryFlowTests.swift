@@ -320,9 +320,97 @@ final class VoiceEntryFlowTests: XCTestCase {
         XCTAssertTrue(issue.message.contains("15"))
         XCTAssertFalse(tooLongFlow.hasPendingAudio)
     }
+
+    func testConcurrentFinishRecordingCallsStopRecordingAndUploadExactlyOnce() async {
+        let recorder = SuspendedMockVoiceAudioRecorder()
+        let audioBytes = Data([0x55, 0x66, 0x77])
+        let expectedDraft = VoiceEntryDraft(
+            kind: .expense,
+            amount: Decimal(string: "19.90")!,
+            description: "Café",
+            date: utcDay(2026, 11, 17),
+            transcript: "19 e 90 de café"
+        )
+        let apiClient = MockVoiceAPIClient()
+        apiClient.handlers = [
+            { data, _ in
+                XCTAssertEqual(data, audioBytes)
+                return VoiceInterpretResult(transcript: expectedDraft.transcript, draft: expectedDraft)
+            }
+        ]
+
+        let flow = VoiceEntryFlow(
+            recorder: recorder,
+            apiClient: apiClient,
+            credentialsStore: InMemoryCredentialsStore(),
+            entryStore: SpyVoiceEntryStore(),
+            notificationCenter: NotificationCenter()
+        )
+
+        await flow.startRecording()
+        XCTAssertEqual(flow.phase, .recording)
+        XCTAssertFalse(flow.isStoppingRecording)
+
+        let stopEntered = expectation(description: "stopRecording entered")
+        recorder.onStopEntered = { stopEntered.fulfill() }
+
+        let firstFinish = Task { await flow.finishRecording() }
+        await fulfillment(of: [stopEntered], timeout: 1.0)
+
+        XCTAssertTrue(flow.isStoppingRecording)
+        XCTAssertEqual(recorder.stopCallCount, 1)
+
+        // Second concurrent call while first stopRecording() is suspended must be ignored
+        let secondFinish = Task { await flow.finishRecording() }
+        await secondFinish.value
+        XCTAssertEqual(recorder.stopCallCount, 1)
+
+        recorder.resumeStop(with: .success(audioBytes))
+        await firstFinish.value
+
+        XCTAssertFalse(flow.isStoppingRecording)
+        XCTAssertEqual(recorder.stopCallCount, 1)
+        XCTAssertEqual(apiClient.receivedAudio.count, 1)
+        XCTAssertEqual(flow.phase, .review(expectedDraft))
+    }
 }
 
 // MARK: - Test Doubles
+
+@MainActor
+private final class SuspendedMockVoiceAudioRecorder: VoiceAudioRecording {
+    var isRecording = false
+    private(set) var stopCallCount = 0
+    var onStopEntered: (() -> Void)?
+    private var continuation: CheckedContinuation<Data, Error>?
+
+    func permissionState() -> MicrophonePermissionState { .granted }
+    func requestPermission() async -> Bool { true }
+
+    func startRecording(onAutoStop: @escaping @MainActor (Result<Data, Error>) -> Void) throws {
+        isRecording = true
+    }
+
+    func stopRecording() async throws -> Data {
+        stopCallCount += 1
+        return try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            self.onStopEntered?()
+        }
+    }
+
+    func resumeStop(with result: Result<Data, Error>) {
+        isRecording = false
+        continuation?.resume(with: result)
+        continuation = nil
+    }
+
+    func cancelRecording() {
+        isRecording = false
+        continuation?.resume(throwing: CancellationError())
+        continuation = nil
+    }
+}
 
 @MainActor
 private final class MockVoiceAudioRecorder: VoiceAudioRecording {
