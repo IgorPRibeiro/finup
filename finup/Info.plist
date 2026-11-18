@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>FINUP_API_BASE_URL</key>
+	<string>$(FINUP_API_BASE_URL)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>O Finup usa o microfone para gravar lançamentos financeiros de até 15 segundos quando você toca em Gravar.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
