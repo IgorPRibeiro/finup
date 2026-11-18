@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 
 enum MicrophonePermissionState: Equatable, Sendable {
     case undetermined
@@ -30,18 +31,48 @@ final class AVVoiceAudioRecorder: NSObject, VoiceAudioRecording {
     private static let filePrefix = "finup-voice-"
     private static let fileExtension = "m4a"
 
+    private struct EmergencyCleanupState: Sendable {
+        var fileURL: URL?
+        var continuation: CheckedContinuation<Data, any Error>?
+    }
+
     private let temporaryDirectory: URL
+    private nonisolated let emergencyCleanup = OSAllocatedUnfairLock(initialState: EmergencyCleanupState())
     private var activeRecorder: AVAudioRecorder?
-    private var activeFileURL: URL?
+    private var activeFileURL: URL? {
+        didSet {
+            let url = activeFileURL
+            emergencyCleanup.withLock { $0.fileURL = url }
+        }
+    }
     private var onAutoStopCallback: (@MainActor (Result<Data, Error>) -> Void)?
-    private var stopContinuation: CheckedContinuation<Data, any Error>?
+    private var stopContinuation: CheckedContinuation<Data, any Error>? {
+        didSet {
+            let continuation = stopContinuation
+            emergencyCleanup.withLock { $0.continuation = continuation }
+        }
+    }
     private var isStoppingManually = false
+    var stopRecorderAction: (AVAudioRecorder) -> Void = { $0.stop() }
 
     private(set) var isRecording = false
 
     init(temporaryDirectory: URL = FileManager.default.temporaryDirectory) {
         self.temporaryDirectory = temporaryDirectory
         super.init()
+    }
+
+    deinit {
+        let pending = emergencyCleanup.withLock { state -> EmergencyCleanupState in
+            let snapshot = state
+            state.fileURL = nil
+            state.continuation = nil
+            return snapshot
+        }
+        if let fileURL = pending.fileURL {
+            Self.deleteFileIfPresent(at: fileURL)
+        }
+        pending.continuation?.resume(throwing: CancellationError())
     }
 
     func permissionState() -> MicrophonePermissionState {
@@ -119,13 +150,17 @@ final class AVVoiceAudioRecorder: NSObject, VoiceAudioRecording {
     }
 
     func stopRecording() async throws -> Data {
-        guard isRecording, let recorder = activeRecorder else {
+        guard isRecording,
+              !isStoppingManually,
+              stopContinuation == nil,
+              let recorder = activeRecorder else {
             throw VoiceRecorderError.notRecording
         }
         isStoppingManually = true
+        let stopAction = stopRecorderAction
         return try await withCheckedThrowingContinuation { continuation in
             self.stopContinuation = continuation
-            recorder.stop()
+            stopAction(recorder)
         }
     }
 
@@ -142,7 +177,9 @@ final class AVVoiceAudioRecorder: NSObject, VoiceAudioRecording {
         isStoppingManually = false
         isRecording = false
 
-        recorder?.stop()
+        if let recorder {
+            stopRecorderAction(recorder)
+        }
         if let fileURL {
             Self.deleteFileIfPresent(at: fileURL)
         }
@@ -166,8 +203,10 @@ final class AVVoiceAudioRecorder: NSObject, VoiceAudioRecording {
         }
     }
 
-    private func completeRecording(successfully flag: Bool) {
-        guard let fileURL = activeFileURL else {
+    func completeRecording(from recorder: AVAudioRecorder, successfully flag: Bool) {
+        guard let current = activeRecorder,
+              recorder === current,
+              let fileURL = activeFileURL else {
             return
         }
         let pendingContinuation = stopContinuation
@@ -203,6 +242,20 @@ final class AVVoiceAudioRecorder: NSObject, VoiceAudioRecording {
         }
     }
 
+    #if DEBUG
+    func simulateActiveRecordingForTesting(
+        recorder: AVAudioRecorder,
+        fileURL: URL,
+        onAutoStop: @escaping @MainActor (Result<Data, Error>) -> Void = { _ in }
+    ) {
+        activeRecorder = recorder
+        activeFileURL = fileURL
+        onAutoStopCallback = onAutoStop
+        isStoppingManually = false
+        isRecording = true
+    }
+    #endif
+
     private nonisolated static func protectTemporaryFile(at url: URL) {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         try? FileManager.default.setAttributes(
@@ -217,16 +270,22 @@ final class AVVoiceAudioRecorder: NSObject, VoiceAudioRecording {
     }
 }
 
+private struct UncheckedRecorderBox: @unchecked Sendable {
+    let recorder: AVAudioRecorder
+}
+
 extension AVVoiceAudioRecorder: AVAudioRecorderDelegate {
     nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        let box = UncheckedRecorderBox(recorder: recorder)
         Task { @MainActor [weak self] in
-            self?.completeRecording(successfully: flag)
+            self?.completeRecording(from: box.recorder, successfully: flag)
         }
     }
 
     nonisolated func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: (any Error)?) {
+        let box = UncheckedRecorderBox(recorder: recorder)
         Task { @MainActor [weak self] in
-            self?.completeRecording(successfully: false)
+            self?.completeRecording(from: box.recorder, successfully: false)
         }
     }
 }
