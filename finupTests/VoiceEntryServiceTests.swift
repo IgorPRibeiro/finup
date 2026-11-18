@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreData
 import Foundation
 import XCTest
@@ -414,6 +415,118 @@ final class VoiceEntryServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: stale2.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: keepTxt.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: keepOtherM4A.path))
+    }
+
+    @MainActor
+    func testRecorderRejectsConcurrentStopRecordingIgnoresStaleRecorderAndCleansUpOnDeinit() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("voice-rec-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let settings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVSampleRateKey: VoiceRecordingLimits.sampleRate,
+            AVNumberOfChannelsKey: VoiceRecordingLimits.channels,
+            AVEncoderBitRateKey: VoiceRecordingLimits.bitRate
+        ]
+        let fileURL1 = folder.appendingPathComponent("finup-voice-1.m4a")
+        let fileURL2 = folder.appendingPathComponent("finup-voice-2.m4a")
+        let dummy1 = try AVAudioRecorder(url: fileURL1, settings: settings)
+        let dummy2 = try AVAudioRecorder(url: fileURL2, settings: settings)
+        try Data([0xAA, 0xBB, 0xCC]).write(to: fileURL1)
+
+        let voiceRecorder = AVVoiceAudioRecorder(temporaryDirectory: folder)
+        voiceRecorder.stopRecorderAction = { _ in }
+        voiceRecorder.simulateActiveRecordingForTesting(recorder: dummy1, fileURL: fileURL1)
+
+        // Stale callback from a different AVAudioRecorder instance must be ignored
+        voiceRecorder.completeRecording(from: dummy2, successfully: true)
+        XCTAssertTrue(voiceRecorder.isRecording)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL1.path))
+
+        // First stopRecording() suspends awaiting delegate callback; concurrent second call must throw .notRecording
+        let firstStopTask = Task { @MainActor in
+            try await voiceRecorder.stopRecording()
+        }
+        await Task.yield()
+
+        do {
+            _ = try await voiceRecorder.stopRecording()
+            XCTFail("Expected second concurrent stopRecording() to throw .notRecording")
+        } catch let error as VoiceRecorderError {
+            XCTAssertEqual(error, .notRecording)
+        }
+
+        voiceRecorder.completeRecording(from: dummy1, successfully: true)
+        let recordedData = try await firstStopTask.value
+        XCTAssertEqual(recordedData, Data([0xAA, 0xBB, 0xCC]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL1.path))
+
+        // Deinit cleanup: deletes pending temp file when recorder is deallocated during active recording
+        let deinitFileURL = folder.appendingPathComponent("finup-voice-deinit.m4a")
+        try Data([0x01]).write(to: deinitFileURL)
+        var ephemeralRecorder: AVVoiceAudioRecorder? = AVVoiceAudioRecorder(temporaryDirectory: folder)
+        ephemeralRecorder?.stopRecorderAction = { _ in }
+        ephemeralRecorder?.simulateActiveRecordingForTesting(recorder: dummy2, fileURL: deinitFileURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: deinitFileURL.path))
+        ephemeralRecorder = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: deinitFileURL.path))
+    }
+
+    func testHeaderHygieneRejectsNewlinesAndRedirectDelegateBlocksRedirects() async throws {
+        // (b) mimeType with newline rejected with .unsupportedMediaType
+        let credentials = VoiceAPICredentials(baseURL: URL(string: "https://finup.igorpr.com")!, token: "tok")
+        let session = MockURLSession()
+        session.handler = { _ in
+            XCTFail("Session must not be called when mimeType contains newline")
+            throw URLError(.unknown)
+        }
+        let client = HTTPVoiceAPIClient(
+            credentialsStore: StubCredentialsStore(credentials: credentials),
+            session: session
+        )
+        do {
+            _ = try await client.interpret(audioData: Data([0x01]), mimeType: "audio/m4a\r\nX-Injected: 1")
+            XCTFail("Expected unsupportedMediaType for newline in mimeType")
+        } catch let error as VoiceAPIError {
+            XCTAssertEqual(error, .unsupportedMediaType)
+        }
+
+        // (c) Keychain decode rejects token containing newline
+        let store = KeychainVoiceCredentialsStore(
+            service: "com.igorpr.finup.tests.\(UUID().uuidString)",
+            environment: [:],
+            infoDictionary: [:]
+        )
+        let corruptedJSON = #"{"baseURL":"https://finup.igorpr.com","token":"tok_abc\r\nX-Evil: 1"}"#
+        XCTAssertThrowsError(try store.decodeCredentials(from: Data(corruptedJSON.utf8))) { error in
+            XCTAssertEqual(error as? VoiceAPIError, .missingConfiguration)
+        }
+
+        // (d) NoRedirectSessionDelegate refuses HTTP redirects (calls completionHandler(nil))
+        let delegate = NoRedirectSessionDelegate()
+        let ephemeralSession = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        defer { ephemeralSession.invalidateAndCancel() }
+        let originalURL = URL(string: "https://finup.igorpr.com/v1/voice-entries")!
+        let redirectURL = URL(string: "http://evil.example.com/v1/voice-entries")!
+        let task = ephemeralSession.dataTask(with: originalURL)
+        let response = HTTPURLResponse(
+            url: originalURL,
+            statusCode: 302,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Location": redirectURL.absoluteString]
+        )!
+        let redirectedRequest: URLRequest? = await withCheckedContinuation { continuation in
+            delegate.urlSession(
+                ephemeralSession,
+                task: task,
+                willPerformHTTPRedirection: response,
+                newRequest: URLRequest(url: redirectURL)
+            ) { allowedRequest in
+                continuation.resume(returning: allowedRequest)
+            }
+        }
+        XCTAssertNil(redirectedRequest)
     }
 }
 
