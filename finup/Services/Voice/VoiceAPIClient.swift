@@ -16,8 +16,26 @@ extension VoiceAPIClientProtocol {
     }
 }
 
+final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
 final class HTTPVoiceAPIClient: VoiceAPIClientProtocol {
     private static let requestTimeoutSeconds: TimeInterval = 25.0
+    private static let defaultSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = requestTimeoutSeconds
+        configuration.timeoutIntervalForResource = requestTimeoutSeconds
+        return URLSession(configuration: configuration, delegate: NoRedirectSessionDelegate(), delegateQueue: nil)
+    }()
 
     private let credentialsStore: any VoiceCredentialsStoring
     private let session: any URLSessioning
@@ -25,7 +43,7 @@ final class HTTPVoiceAPIClient: VoiceAPIClientProtocol {
 
     init(
         credentialsStore: any VoiceCredentialsStoring = KeychainVoiceCredentialsStore(),
-        session: any URLSessioning = URLSession.shared,
+        session: any URLSessioning = HTTPVoiceAPIClient.defaultSession,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.credentialsStore = credentialsStore
@@ -39,6 +57,9 @@ final class HTTPVoiceAPIClient: VoiceAPIClientProtocol {
         }
         guard audioData.count <= VoiceRecordingLimits.maxUploadBytes else {
             throw VoiceAPIError.audioTooLarge
+        }
+        guard !mimeType.contains(where: \.isNewline) else {
+            throw VoiceAPIError.unsupportedMediaType
         }
 
         let credentials: VoiceAPICredentials
