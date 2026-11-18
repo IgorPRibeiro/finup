@@ -159,37 +159,3 @@ struct ManualEntryView: View {
         return next < 1_000_000_000 ? next : cents
     }
 }
-
-/// Por voz. UI only: speech recognition does not exist yet.
-struct VoiceEntryView: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 24) {
-                Spacer()
-                Image(systemName: "mic.slash")
-                    .font(.system(size: 32, weight: .semibold))
-                    .foregroundStyle(Theme.secondary)
-                    .frame(width: 76, height: 76)
-                    .background(Theme.card, in: .circle)
-                    .accessibilityHidden(true)
-                VStack(spacing: 8) {
-                    Text("Lançar por voz").font(.title.bold())
-                    Text("Ainda não disponível. Quando existir, você poderá dizer, por exemplo, “gastei 45 reais de Uber”, e o Finup vai pedir sua confirmação antes de salvar.")
-                        .font(.body)
-                        .foregroundStyle(Theme.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                Spacer()
-                Button("Fechar") { dismiss() }
-                    .buttonStyle(PrimaryButtonStyle())
-            }
-            .padding(16)
-            .background(Theme.background)
-            .navigationTitle("Por voz")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .preferredColorScheme(.dark)
-    }
-}

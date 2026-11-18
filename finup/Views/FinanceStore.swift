@@ -19,6 +19,7 @@ struct Movement: Identifiable, Equatable {
     let importedAt: Date
 
     var source: String { [bankName, accountLabel].compactMap { $0 }.joined(separator: " · ") }
+    var isVoiceEntry: Bool { batchID == VoiceBatchConstants.batchID }
 }
 
 /// Movements saved together by one import.
@@ -121,7 +122,8 @@ final class FinanceStore {
 
     static func batches(_ movements: [Movement]) -> [ImportBatch] {
         var result: [ImportBatch] = []
-        for (id, items) in Dictionary(grouping: movements, by: { $0.batchID }) {
+        let importedMovements = movements.filter { !$0.isVoiceEntry }
+        for (id, items) in Dictionary(grouping: importedMovements, by: { $0.batchID }) {
             let days = items.map(\.date)
             var credits: Decimal = 0
             var debits: Decimal = 0

@@ -11,6 +11,7 @@ struct HomeView: View {
     let store: FinanceStore
     let open: (Route) -> Void
     let showLedger: () -> Void
+    let openVoice: () -> Void
 
     var body: some View {
         ScrollView {
@@ -33,13 +34,26 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(ImportFormat.locale)).uppercased())
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.secondary)
-            Text(ImportFormat.month(store.reference).components(separatedBy: " ").first ?? "")
-                .font(.largeTitle.bold())
-                .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .bottom, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(ImportFormat.locale)).uppercased())
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.secondary)
+                Text(ImportFormat.month(store.reference).components(separatedBy: " ").first ?? "")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 8)
+            Button(action: openVoice) {
+                Image(systemName: "mic.fill")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Adicionar por voz")
         }
         .padding(.horizontal, 4)
         .padding(.top, 16)
