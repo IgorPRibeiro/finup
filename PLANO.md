@@ -67,3 +67,19 @@ Importar e conferir um mês de movimentações de um banco no Finup. Depois, con
 - APIs, custos e cobertura ainda precisam ser verificados para cada banco.
 - Se os bancos não oferecerem API direta elegível, a atualização dependerá da importação de arquivos enquanto permanecer a decisão de não utilizar intermediários.
 - Este plano não representa uma integração implementada ou uma garantia de acesso ao Open Finance.
+
+## API (finup-api) e lançamento por voz
+
+Arquitetura: `api/` neste repositório. Node 26 LTS sem dependências (http/fetch nativos), imagem `node:26-alpine` multi-arch, Docker Compose numa VM OCI, atrás do nginx do host (HTTPS via certbot; config em `api/nginx.conf`, a API só escuta em 127.0.0.1:3000). Stateless: a API só transcreve e interpreta; quem salva é o app, depois da revisão do usuário.
+
+- `POST /v1/voice-entries` — corpo = áudio M4A (máx. 15 s, conferido no cabeçalho MP4 antes de chamar a OpenRouter), `Authorization: Bearer <API_TOKEN>`.
+- Provedor: OpenRouter (chave dedicada presa ao guardrail `finup-api`: só os dois modelos, sem retenção de dados, teto de gasto). Transcrição: `openai/gpt-transcribe` (pt, `/audio/transcriptions`). Interpretação: `openai/gpt-6-luna` (`/chat/completions`) com saída estruturada → `{ kind: expense|income, amount, description, date }`.
+- Respostas: 200 com `transcript` + `entry`; 422 `audio_too_long` ou `not_an_entry` (com transcrição); 401/413/415/400/502.
+- CI/CD: `.github/workflows/api.yml` — testes + build da imagem em todo PR; no push para `master`, envia `api/` por SSH e roda `docker compose up -d --build --wait` na VM.
+
+### Próximos passos no app (entrada por voz)
+
+1. Botão de microfone na Home; `AVAudioRecorder` AAC mono 16 kHz com `record(forDuration: 15)`; `NSMicrophoneUsageDescription`.
+2. Enviar para a API (URL e token fora do repositório: xcconfig ignorado + Keychain).
+3. Revisão editável (tipo, valor, descrição, data) e salvar como `ImportedTransaction` com dedupe por UUID.
+4. Mostrar a transcrição nos erros 422 para o usuário entender o que foi ouvido.
