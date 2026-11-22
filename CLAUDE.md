@@ -18,6 +18,7 @@ App iOS pessoal (Swift, UIKit + Storyboard, Core Data) para centralizar extratos
 - `finup/Controllers/HomeViewController.swift` — Home: dashboard (table header) + lista de lançamentos.
 - `finup/Views/HomeDashboardView.swift` — SwiftUI + Swift Charts: sobra do mês (entradas − saídas) e gastos por dia/semana/mês.
 - `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo).
+- `api/` — finup-api (Node 26, sem deps): transcrição por voz via OpenRouter; `npm test` em `api/`. Deploy: `.github/workflows/api.yml` → VM OCI (Docker Compose atrás do nginx do host, `api/nginx.conf`). Segredos só no `api/.env` da VM.
 - `finupTests/` — XCTests (parsers, dedupe, importer, SQLite reaberto, limite mensal).
 
 ## Verificação
