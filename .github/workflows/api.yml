@@ -1,0 +1,54 @@
+name: API
+
+on:
+  push:
+    branches: [master]
+    paths: ['api/**', '.github/workflows/api.yml']
+  pull_request:
+    paths: ['api/**', '.github/workflows/api.yml']
+
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - run: npm test
+      - run: docker build -t finup-api:ci .
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      TARGET: ${{ secrets.OCI_USER }}@${{ secrets.OCI_HOST }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configurar SSH
+        env:
+          SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.OCI_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      # Only tracked files go up, so the VM's api/.env (secrets) is never overwritten.
+      - name: Enviar e subir na VM
+        run: |
+          git archive HEAD:api | ssh "$TARGET" '
+            set -e
+            mkdir -p ~/finup-api && tar -x -C ~/finup-api && cd ~/finup-api
+            docker compose up -d --build --remove-orphans --wait
+            docker image prune -f --filter label=com.docker.compose.project=finup-api
+          '

@@ -1,0 +1,10 @@
+# TLS fica no nginx do host (já serve outros projetos com certbot); ver nginx.conf.
+services:
+  api:
+    build: .
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 256m
