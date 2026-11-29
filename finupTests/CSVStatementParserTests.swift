@@ -8,7 +8,7 @@ final class CSVStatementParserTests: XCTestCase {
         03/02/2026;Padaria do bairro;-45,90
         05/02/2026;Salário;1.500,00
         """
-        let transactions = try CSVStatementParser().parse(data: csv.data(using: .utf8)!)
+        let transactions = try CSVStatementParser().parse(data: csv.data(using: .utf8)!).transactions
         XCTAssertEqual(transactions.count, 2)
         XCTAssertEqual(transactions[0].amount, Decimal(string: "-45.90"))
         XCTAssertEqual(transactions[0].description, "Padaria do bairro")
@@ -20,7 +20,7 @@ final class CSVStatementParserTests: XCTestCase {
         date,description,amount
         2026-02-03,"Market, downtown",-45.90
         """
-        let transactions = try CSVStatementParser().parse(data: csv.data(using: .utf8)!)
+        let transactions = try CSVStatementParser().parse(data: csv.data(using: .utf8)!).transactions
         XCTAssertEqual(transactions.count, 1)
         XCTAssertEqual(transactions[0].description, "Market, downtown")
         XCTAssertEqual(transactions[0].amount, Decimal(string: "-45.90"))
@@ -41,7 +41,7 @@ final class CSVStatementParserTests: XCTestCase {
 
     func testBOMAndEscapedQuotesArePreserved() throws {
         let csv = "\u{FEFF}Data;Descrição;Valor\n03/02/2026;\"Loja \"\"Centro\"\"\";-12,30"
-        let rows = try CSVStatementParser().parse(data: Data(csv.utf8))
+        let rows = try CSVStatementParser().parse(data: Data(csv.utf8)).transactions
         XCTAssertEqual(rows.first?.description, "Loja \"Centro\"")
     }
 
