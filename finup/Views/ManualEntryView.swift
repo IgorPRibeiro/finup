@@ -17,7 +17,10 @@ struct ManualEntryView: View {
     @State private var category: String?
     @State private var date = Date()
     @State private var repeats = false
+    @FocusState private var focus: Field?
     @Environment(\.dismiss) private var dismiss
+
+    private enum Field { case amount, note }
     @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 56
 
     private var color: Color { kind == .income ? Theme.green : Theme.red }
@@ -38,10 +41,10 @@ struct ManualEntryView: View {
                             .padding(.horizontal, 16)
                             .frame(minHeight: 50)
                             .background(Theme.card, in: .rect(cornerRadius: 14))
+                            .focused($focus, equals: .note)
                     }
                     categories
                     details
-                    keypad
                     VStack(spacing: 10) {
                         Button(kind == .income ? "Salvar receita" : "Salvar gasto") {}
                             .buttonStyle(PrimaryButtonStyle())
@@ -51,11 +54,17 @@ struct ManualEntryView: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Theme.background)
             .navigationTitle(kind == .income ? "Nova receita" : "Novo gasto")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                // The number pad has no return key.
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("OK") { focus = nil }
+                }
             }
         }
         .preferredColorScheme(.dark)
@@ -77,10 +86,32 @@ struct ManualEntryView: View {
                     .minimumScaleFactor(0.5)
                     .contentTransition(.numericText())
             }
+            .padding(.horizontal, 12)
+            .overlay {
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(color, lineWidth: 2)
+                    .opacity(focus == .amount ? 1 : 0)
+            }
         }
         .frame(maxWidth: .infinity)
+        .contentShape(.rect)
+        .onTapGesture { focus = .amount }
+        .background {
+            // Invisible field that drives the system number pad; typed digits shift in as cents.
+            TextField("", text: Binding(
+                get: { cents == 0 ? "" : String(cents) },
+                set: { cents = Self.cents(from: $0, current: cents) }
+            ))
+            .keyboardType(.numberPad)
+            .focused($focus, equals: .amount)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Valor: \(ImportFormat.money(Decimal(cents) / 100))")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Toque duas vezes para digitar o valor")
+        .accessibilityAction { focus = .amount }
     }
 
     /// Cents typed so far: 4590 → "45,90".
@@ -131,31 +162,11 @@ struct ManualEntryView: View {
         .background(Theme.card, in: .rect(cornerRadius: 16))
     }
 
-    private var keypad: some View {
-        let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "del"]
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-            ForEach(keys, id: \.self) { key in
-                Button {
-                    cents = Self.press(key, on: cents)
-                } label: {
-                    Group {
-                        if key == "del" { Image(systemName: "delete.left") } else { Text(key) }
-                    }
-                    .font(.title2.weight(.medium))
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(Theme.card, in: .rect(cornerRadius: 14))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(key == "del" ? "Apagar" : key)
-            }
-        }
-    }
-
-    /// Keypad input in cents, capped below R$ 10 milhões.
-    static func press(_ key: String, on cents: Int) -> Int {
-        if key == "del" { return cents / 10 }
-        let digits = key == "00" ? 100 : 10
-        let next = cents * digits + (Int(key) ?? 0)
-        return next < 1_000_000_000 ? next : cents
+    /// Number-pad text read as cents ("4590" → 4590), capped below R$ 10 milhões.
+    /// Non-digits (from paste) are dropped; past the cap the current value is kept.
+    static func cents(from text: String, current: Int) -> Int {
+        let digits = text.filter(\.isASCII).filter(\.isWholeNumber)
+        guard digits.count <= 9 else { return current }
+        return Int(digits) ?? 0
     }
 }
