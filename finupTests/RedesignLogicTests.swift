@@ -55,14 +55,14 @@ final class RedesignLogicTests: XCTestCase {
         XCTAssertTrue(over?.text.contains("50,00") == true)
     }
 
-    func testKeypadWorksInCents() {
-        var cents = 0
-        for key in ["4", "5", "9", "0"] { cents = ManualEntryView.press(key, on: cents) }
+    func testAmountFieldWorksInCents() {
+        let cents = ManualEntryView.cents(from: "4590", current: 0)
         XCTAssertEqual(cents, 4590)
         XCTAssertEqual(ManualEntryView.amountText(cents), "45,90")
-        XCTAssertEqual(ManualEntryView.press("del", on: cents), 459)
-        XCTAssertEqual(ManualEntryView.press("00", on: 12), 1200)
-        XCTAssertEqual(ManualEntryView.press("9", on: 999_999_999), 999_999_999, "capped")
+        XCTAssertEqual(ManualEntryView.cents(from: "459", current: cents), 459, "backspace")
+        XCTAssertEqual(ManualEntryView.cents(from: "", current: 7), 0, "cleared")
+        XCTAssertEqual(ManualEntryView.cents(from: "12,3a", current: 0), 123, "paste keeps digits only")
+        XCTAssertEqual(ManualEntryView.cents(from: "9999999999", current: 999_999_999), 999_999_999, "capped")
     }
 
     func testDailyLimitStatus() {
