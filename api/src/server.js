@@ -32,7 +32,8 @@ export function createApp({ token, transcribe = openrouter.transcribe, extractEn
 
   return createServer(async (req, res) => {
     try {
-      if (req.method === 'GET' && req.url === '/health') return json(res, 200, { ok: true })
+      // HEAD too: uptime monitors (UptimeRobot) probe with it; Node drops the body.
+      if ((req.method === 'GET' || req.method === 'HEAD') && req.url === '/health') return json(res, 200, { ok: true })
       if (req.method !== 'POST' || req.url !== '/v1/voice-entries') return json(res, 404, { error: 'not_found' })
       if (!timingSafeEqual(sha(req.headers.authorization ?? ''), expected)) return json(res, 401, { error: 'unauthorized' })
 

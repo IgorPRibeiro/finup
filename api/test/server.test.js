@@ -105,5 +105,6 @@ test('OpenRouter failure becomes 502', async () => {
 test('health check is public', async () => {
   await withApp(fakes, async (url) => {
     assert.equal((await fetch(`${url}/health`)).status, 200)
+    assert.equal((await fetch(`${url}/health`, { method: 'HEAD' })).status, 200, 'uptime monitors use HEAD')
   })
 })
