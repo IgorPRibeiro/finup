@@ -32,7 +32,7 @@ async function call(path, body) {
 
 export async function transcribe(audio) {
   const { text } = await call('/audio/transcriptions', {
-    model: process.env.TRANSCRIBE_MODEL ?? 'openai/gpt-transcribe',
+    model: process.env.TRANSCRIBE_MODEL ?? 'openai/whisper-large-v3',
     input_audio: { data: Buffer.from(audio).toString('base64'), format: 'm4a' },
     language: 'pt',
   })
