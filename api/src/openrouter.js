@@ -32,7 +32,7 @@ async function call(path, body) {
 
 export async function transcribe(audio) {
   const { text } = await call('/audio/transcriptions', {
-    model: process.env.TRANSCRIBE_MODEL ?? 'openai/whisper-large-v3-turbo',
+    model: 'openai/whisper-large-v3-turbo',
     input_audio: { data: Buffer.from(audio).toString('base64'), format: 'm4a' },
     language: 'pt',
   })
@@ -42,7 +42,7 @@ export async function transcribe(audio) {
 /** Turns "gastei R$15 hoje na padaria" into { kind, amount, description, date }. */
 export async function extractEntry(transcript, today) {
   const response = await call('/chat/completions', {
-    model: process.env.EXTRACT_MODEL ?? 'deepseek/deepseek-v4.1-flash',
+    model: 'deepseek/deepseek-v4.1-flash',
     messages: [
       {
         role: 'system',
