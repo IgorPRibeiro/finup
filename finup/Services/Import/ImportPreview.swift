@@ -9,9 +9,11 @@ import Foundation
 
 /// The result of reading a statement file, before anything is written to the
 /// local store. It is meant to be shown to the user for review/conference.
-struct ImportPreview {
+struct ImportPreview: Sendable {
     let bankName: String
     let accountLabel: String?
+    /// Account declared by the file itself (OFX only), to suggest or check `accountLabel`.
+    let sourceAccount: StatementAccount?
     let month: DateInterval
 
     /// New movements that would be saved if the import is confirmed.

@@ -41,7 +41,7 @@ final class OFXStatementParserTests: XCTestCase {
 
     func testParsesAllTransactions() throws {
         let data = sampleOFX.data(using: .utf8)!
-        let transactions = try OFXStatementParser().parse(data: data)
+        let transactions = try OFXStatementParser().parse(data: data).transactions
         XCTAssertEqual(transactions.count, 3)
 
         let first = transactions[0]
@@ -55,7 +55,7 @@ final class OFXStatementParserTests: XCTestCase {
     }
 
     func testLowercaseTagsAndInvalidCurrency() throws {
-        let rows = try OFXStatementParser().parse(data: Data(sampleOFX.lowercased().utf8))
+        let rows = try OFXStatementParser().parse(data: Data(sampleOFX.lowercased().utf8)).transactions
         XCTAssertEqual(rows.count, 3)
         XCTAssertThrowsError(try OFXStatementParser().parse(data: Data(("<CURDEF>USD\n" + sampleOFX).utf8)))
     }

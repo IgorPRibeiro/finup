@@ -1,6 +1,6 @@
 # Finup
 
-App iOS pessoal (Swift, UIKit + Storyboard, Core Data) para centralizar extratos de bancos brasileiros. Plano completo em `PLANO.md`.
+App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar extratos de bancos brasileiros. Plano completo em `PLANO.md`.
 
 ## Regras do projeto
 
@@ -15,8 +15,12 @@ App iOS pessoal (Swift, UIKit + Storyboard, Core Data) para centralizar extratos
 - `finup/Services/Import/` — parsers CSV/OFX, `TransactionImporter`, dedupe.
 - `finup/Persistence/PersistenceController.swift` — stack Core Data (modelo compartilhado).
 - `finup/Controllers/StatementImportCoordinator.swift` — fluxo: banco + conta/cartão → seletor de arquivo → revisão → salvar.
-- `finup/Controllers/HomeViewController.swift` — Home: dashboard (table header) + lista de lançamentos.
-- `finup/Views/HomeDashboardView.swift` — SwiftUI + Swift Charts: sobra do mês (entradas − saídas) e gastos por dia/semana/mês.
+- `finup/SceneDelegate.swift` — janela com `RootView` (SwiftUI) e o coordinator de importação.
+- `finup/Views/RootView.swift` — tema "Finup — Dark", barra flutuante Início/Extrato e menu + em Liquid Glass.
+- `finup/Views/FinanceStore.swift` — leitura (só leitura) do Core Data para as telas; recarrega em `StatementImported`.
+- `finup/Views/HomeView.swift`, `LedgerView.swift`, `ImportHubView.swift` — Início, Extrato, Importar (dados reais).
+- `finup/Views/ManualEntryView.swift`, `DailyLimitView.swift` — receita/gasto manual e limite: só UI (sem persistência ainda).
+- `finup/Views/VoiceEntryView.swift` + `finup/Services/Voice/` — gravação (≤ 15 s), envio à finup-api, revisão editável e gravação no Core Data; URL/token no Keychain (tela "Configurar API").
 - `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo).
 - `api/` — finup-api (Node 26, sem deps): transcrição por voz via OpenRouter; `npm test` em `api/`. Deploy: `.github/workflows/api.yml` → VM OCI (Docker Compose atrás do nginx do host, `api/nginx.conf`). Segredos só no `api/.env` da VM.
 - `finupTests/` — XCTests (parsers, dedupe, importer, SQLite reaberto, limite mensal).
@@ -31,7 +35,7 @@ xcodebuild test -project finup.xcodeproj -scheme finup \
 
 ## Simulador (QA)
 
-Build com `PRODUCT_BUNDLE_IDENTIFIER=com.igorpr.finup.qa`; launch argument `-seedDemoData` (só DEBUG, `finup/Persistence/DemoData.swift`) importa 6 meses sintéticos pelo importador CSV real. No Maestri, relançar via `maestri portal launch` para os toques funcionarem.
+Scheme compartilhado `finup QA` (configuração QA: bundle `com.igorpr.finup.qa`, DEBUG, já passa `-seedDemoData`). O seed (`finup/Persistence/DemoData.swift`) só roda em bundle `.qa` e importa 6 meses sintéticos pelo importador CSV real. No Maestri, relançar via `maestri portal launch` para os toques funcionarem.
 
 ## Limitações conhecidas
 

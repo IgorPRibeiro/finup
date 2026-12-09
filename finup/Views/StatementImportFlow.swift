@@ -1,0 +1,192 @@
+//
+//  StatementImportFlow.swift
+//  finup
+//
+
+import Foundation
+
+/// State of the import sheet: progress → bank/account form → review → saved,
+/// or an error. One importer call runs at a time (`task`), so repeated taps
+/// never start a second preview or commit.
+@MainActor
+@Observable
+final class StatementImportFlow {
+    enum Exit { case close, pickAnother }
+
+    enum Phase {
+        case working(ImportStage)
+        case form
+        case review(ImportPreview)
+        /// `nil`: unexpected error (no details shown).
+        case failed(StatementImportError?)
+        case done(Int)
+    }
+
+    private(set) var phase: Phase
+    var bankName = ""
+    var accountLabel = ""
+    private(set) var knownAccounts: [KnownAccount] = []
+    /// Account declared by the OFX file (CSV has none).
+    private(set) var fileAccount: StatementAccount?
+    private(set) var storeRetryFailed = false
+
+    @ObservationIgnored var onExit: (Exit) -> Void = { _ in }
+    @ObservationIgnored private let importer: TransactionImporter
+    @ObservationIgnored private let fileURL: URL?
+    @ObservationIgnored private var task: Task<Void, Never>?
+    /// Progress from an earlier step can arrive late; it is dropped.
+    @ObservationIgnored private var generation = 0
+
+    init(importer: TransactionImporter, fileURL: URL) {
+        self.importer = importer
+        self.fileURL = fileURL
+        phase = .working(.reading)
+        probe()
+    }
+
+    /// Opened when the store is not available yet; there is no file to read.
+    init(importer: TransactionImporter, failure: StatementImportError) {
+        self.importer = importer
+        self.fileURL = nil
+        phase = .failed(failure)
+    }
+
+    var isWorking: Bool {
+        if case .working = phase { return true }
+        return false
+    }
+
+    // MARK: - Form
+
+    /// Last four digits of the file's account, the only part ever shown.
+    var fileAccountSuffix: String? {
+        fileAccount.map { String($0.accountID.suffix(4)) }
+    }
+
+    /// Text is kept as typed (only the ends are trimmed, as before) because
+    /// bank/account are part of the dedupe keys of already imported rows.
+    var trimmedBank: String { bankName.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var trimmedAccount: String { accountLabel.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// `|` separates the fields of a dedupe key.
+    var formProblem: String? {
+        (bankName + accountLabel).contains("|") ? "Não use o caractere “|” no banco nem na conta." : nil
+    }
+
+    var canContinue: Bool {
+        formProblem == nil && !trimmedBank.isEmpty && !trimmedAccount.isEmpty
+    }
+
+    /// A bank already imported under a different spelling ("nubank" vs
+    /// "Nubank"): offered, never applied silently.
+    var knownBankSpelling: String? {
+        let typed = trimmedBank
+        guard !typed.isEmpty else { return nil }
+        return knownAccounts.lazy.map(\.bankName)
+            .first { $0 != typed && $0.compare(typed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+    }
+
+    /// Known accounts whose label mentions the file's account number. Only
+    /// offered: the same last four digits can exist at another bank.
+    var fileAccountCandidates: [KnownAccount] {
+        guard let suffix = fileAccountSuffix else { return [] }
+        return knownAccounts.filter { $0.accountLabel?.contains(suffix) == true }
+    }
+
+    func use(_ account: KnownAccount) {
+        bankName = account.bankName
+        accountLabel = account.accountLabel ?? ""
+    }
+
+    func isSelected(_ account: KnownAccount) -> Bool {
+        account.bankName == trimmedBank && (account.accountLabel ?? "") == trimmedAccount
+    }
+
+    /// The account typed does not mention the file's account number.
+    func accountMismatch(in preview: ImportPreview) -> String? {
+        guard let suffix = preview.sourceAccount.map({ String($0.accountID.suffix(4)) }),
+              preview.accountLabel?.contains(suffix) != true else { return nil }
+        return suffix
+    }
+
+    // MARK: - Steps
+
+    func editAccount() {
+        guard !isWorking else { return }
+        phase = .form
+    }
+
+    func review() {
+        guard canContinue, let fileURL else { return }
+        let bank = trimmedBank, account = trimmedAccount
+        run(from: .reading) { flow in
+            let preview = try await flow.importer.preview(fileURL: fileURL, bankName: bank, accountLabel: account, progress: flow.progress)
+            flow.phase = .review(preview)
+        }
+    }
+
+    func save(_ preview: ImportPreview) {
+        run(from: .saving(0)) { flow in
+            let count = try await flow.importer.commit(preview, progress: flow.progress)
+            NotificationCenter.default.post(name: .init("StatementImported"), object: nil)
+            flow.phase = .done(count)
+        }
+    }
+
+    /// Retries opening the store. Never offers to delete data.
+    func retryStore() {
+        PersistenceController.shared.loadStores()
+        storeRetryFailed = PersistenceController.shared.loadError != nil
+        guard !storeRetryFailed else { return }
+        if fileURL == nil {
+            onExit(.pickAnother)
+        } else {
+            probe()
+        }
+    }
+
+    // MARK: - Private
+
+    /// Reads the file once before asking for the account, to show file
+    /// errors early and suggest the account from the OFX itself.
+    /// ponytail: the file is parsed again in `review()` with the real
+    /// bank/account (dedupe keys depend on them); add a parse-only importer
+    /// API if 10 MB files ever feel slow.
+    private func probe() {
+        guard let fileURL else { return }
+        run(from: .reading) { flow in
+            flow.knownAccounts = try await flow.importer.knownAccounts()
+                .sorted { ($0.bankName, $0.accountLabel ?? "") < ($1.bankName, $1.accountLabel ?? "") }
+            let probe = try await flow.importer.preview(fileURL: fileURL, bankName: "", accountLabel: nil, progress: flow.progress)
+            flow.fileAccount = probe.sourceAccount
+            flow.phase = .form
+        }
+    }
+
+    private func run(from stage: ImportStage, _ work: @escaping @MainActor (StatementImportFlow) async throws -> Void) {
+        guard task == nil else { return }
+        generation += 1
+        phase = .working(stage)
+        task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await work(self)
+            } catch {
+                phase = .failed(error as? StatementImportError)
+            }
+            task = nil
+        }
+    }
+
+    /// Called off the main thread by the importer.
+    private var progress: TransactionImporter.Progress {
+        let current = generation
+        return { [weak self] stage in
+            Task { @MainActor in
+                guard let self, self.generation == current, case .working(let shown) = self.phase else { return }
+                if case .saving(let old) = shown, case .saving(let new) = stage, new < old { return }
+                self.phase = .working(stage)
+            }
+        }
+    }
+}
