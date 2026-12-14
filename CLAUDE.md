@@ -9,6 +9,7 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - Sem intermediário de integração bancária. Open Finance direto não é viável sem participação regulada; usar importação OFX/CSV até existir API oficial elegível por banco.
 - Nunca apagar/recriar o store do Core Data nem mudar chaves de dedupe sem autorização.
 - Testes no simulador com dados sintéticos e bundle id separado (não misturar com dados reais).
+- Tasks no GitHub (`IgorPRibeiro/finup`): toda task nova identificada vira issue na hora, sem pedir confirmação (`gh issue create --milestone "<marco>" --label <tipo>,<área>`). Uma issue por task, título curto; corpo com **Problema**, **Abordagem** (bullets), **Pronto quando** (checklist `- [ ]`), **Pendência**/**Depende de #N** quando houver e **Arquivos**. Milestone = marco do `PLANO.md`. Labels: `bug`, `feature`, `chore` + `ios`, `api`. PR fecha a issue com `Closes #N`.
 
 ## Estrutura (primeiro marco)
 
