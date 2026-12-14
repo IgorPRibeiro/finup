@@ -9,7 +9,7 @@ import Foundation
 
 /// A single movement read from a bank statement file, before it is checked
 /// for duplicates or saved to the local store.
-struct ParsedTransaction: Equatable {
+struct ParsedTransaction: Equatable, Sendable {
     let date: Date
     /// Positive for credits, negative for debits.
     let amount: Decimal

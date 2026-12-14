@@ -1,1 +1,6 @@
+xcuserdata/
+*.xcuserstate
+.DS_Store
+DerivedData/
+Config/Secrets.local.xcconfig
 api/.env

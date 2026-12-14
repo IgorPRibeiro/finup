@@ -6,17 +6,30 @@
 //
 
 import UIKit
+import SwiftUI
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
+    /// Hides balances in the app switcher snapshot.
+    private var privacyCover: UIWindow?
 
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        // Use this method to optionally configure and attach the UIWindow `window` to the provided UIWindowScene `scene`.
-        // If using a storyboard, the `window` property will automatically be initialized and attached to the scene.
-        // This delegate does not imply the connecting scene or session are new (see `application:configurationForConnectingSceneSession` instead).
-        guard let _ = (scene as? UIWindowScene) else { return }
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let persistence = PersistenceController.shared
+        let store = FinanceStore(context: persistence.container.viewContext)
+        let host = UIHostingController(rootView: RootView(store: store, onImport: {}))
+        // The coordinator presents the picker and the import sheet from the
+        // root; the closure keeps it alive and it only holds `host` weakly.
+        let importer = StatementImportCoordinator(presenter: host, container: persistence.container)
+        host.rootView = RootView(store: store, onImport: { importer.start() })
+
+        let window = UIWindow(windowScene: windowScene)
+        window.overrideUserInterfaceStyle = .dark
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        self.window = window
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
@@ -29,11 +42,34 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidBecomeActive(_ scene: UIScene) {
         // Called when the scene has moved from an inactive state to an active state.
         // Use this method to restart any tasks that were paused (or not yet started) when the scene was inactive.
+        privacyCover?.isHidden = true
+        privacyCover = nil
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
         // Called when the scene will move from an active state to an inactive state.
         // This may occur due to temporary interruptions (ex. an incoming phone call).
+        // A window of its own, above alerts and sheets presented while inactive.
+        guard let windowScene = scene as? UIWindowScene, privacyCover == nil else { return }
+        let cover = UIWindow(windowScene: windowScene)
+        cover.windowLevel = .alert + 1
+        cover.overrideUserInterfaceStyle = .dark
+        let screen = UIViewController()
+        screen.view.backgroundColor = .black
+        screen.view.accessibilityViewIsModal = true
+        let title = UILabel()
+        title.text = "Finup"
+        title.font = .preferredFont(forTextStyle: .largeTitle)
+        title.textColor = .secondaryLabel
+        title.translatesAutoresizingMaskIntoConstraints = false
+        screen.view.addSubview(title)
+        NSLayoutConstraint.activate([
+            title.centerXAnchor.constraint(equalTo: screen.view.centerXAnchor),
+            title.centerYAnchor.constraint(equalTo: screen.view.centerYAnchor),
+        ])
+        cover.rootViewController = screen
+        cover.isHidden = false
+        privacyCover = cover
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {
