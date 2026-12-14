@@ -6,174 +6,149 @@
 //
 
 import UIKit
+import SwiftUI
 import UniformTypeIdentifiers
 import CoreData
 
-/// Drives the "import a statement" flow from the UI: lets the user pick an
-/// OFX/CSV file, asks which bank it belongs to, shows a review summary
-/// (amounts, duplicates skipped, month covered) and only then saves it.
+/// Drives the "import a statement" flow from the UI: picks an OFX/CSV file,
+/// then hosts `StatementImportView` (bank/account, review, errors, progress).
+@MainActor
 final class StatementImportCoordinator: NSObject {
     private weak var presenter: UIViewController?
-    private let context: NSManagedObjectContext
-    private var pendingBankName: String?
-    private var pendingAccountLabel: String?
+    private let importer: TransactionImporter
+    /// Our own copy of the picked file (`asCopy`), deleted when the flow ends.
+    private var pickedFile: URL?
 
-    init(presenter: UIViewController, context: NSManagedObjectContext) {
+    init(presenter: UIViewController, container: NSPersistentContainer) {
         self.presenter = presenter
-        self.context = context
+        self.importer = TransactionImporter(container: container)
     }
 
+    /// One import at a time: ignored while the picker or the sheet is up.
+    /// What is on screen is the source of truth, so a failed presentation
+    /// can never leave the button stuck.
     func start() {
-        let alert = UIAlertController(
-            title: "Importar extrato",
-            message: "Informe o banco e a conta ou cartão deste extrato.",
-            preferredStyle: .alert
-        )
-        alert.addTextField {
-            $0.placeholder = "Ex.: Banco do Brasil"
-            $0.accessibilityLabel = "Banco"
-            $0.addTarget(self, action: #selector(self.identityChanged(_:)), for: .editingChanged)
+        guard let presenter, presenter.presentedViewController == nil else { return }
+        discardPickedFile()
+        Self.removeLeftoverCopies()
+        PersistenceController.shared.loadStores()
+        if PersistenceController.shared.loadError != nil {
+            present(StatementImportFlow(importer: importer, failure: .storeUnavailable))
+        } else if let file = Self.qaImportFile() {
+            presentFlow(for: file)
+        } else {
+            presentDocumentPicker()
         }
-        alert.addTextField {
-            $0.placeholder = "Conta ou cartão (ex.: final 1234)"
-            $0.accessibilityLabel = "Conta ou cartão"
-            $0.addTarget(self, action: #selector(self.identityChanged(_:)), for: .editingChanged)
-        }
-        alert.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Escolher arquivo", style: .default) { [weak self, weak alert] _ in
-            guard let self else { return }
-            let bankName = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let bankName, !bankName.isEmpty,
-                  let account = alert?.textFields?.last?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !account.isEmpty else {
-                self.showAlert(title: "Identifique a conta", message: "Informe banco e conta/cartão para evitar misturar lançamentos de contas diferentes.")
-                return
-            }
-            self.pendingBankName = bankName
-            self.pendingAccountLabel = account
-            alert?.dismiss(animated: true) {
-                self.presentDocumentPicker()
-            }
-        })
-        alert.actions.last?.isEnabled = false
-        presenter?.present(alert, animated: true)
     }
 
-    @objc private func identityChanged(_ sender: UITextField) {
-        guard let alert = presenter?.presentedViewController as? UIAlertController else { return }
-        alert.actions.last?.isEnabled = alert.textFields?.allSatisfy {
-            !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        } ?? false
+    /// Simulator QA only (`.qa` bundle, DEBUG): `-qaImportFile <path>` (or the
+    /// same user default; clear it with `defaults delete`) skips the system
+    /// picker, which UI automation cannot drive, copying the file to tmp like
+    /// `asCopy` does.
+    private static func qaImportFile() -> URL? {
+        #if DEBUG
+        guard Bundle.main.bundleIdentifier?.hasSuffix(".qa") == true,
+              let path = UserDefaults.standard.string(forKey: "qaImportFile") else { return nil }
+        let source = URL(fileURLWithPath: path)
+        let copy = FileManager.default.temporaryDirectory
+            .appendingPathComponent(qaCopyPrefix + UUID().uuidString)
+            .appendingPathExtension(source.pathExtension)
+        return (try? FileManager.default.copyItem(at: source, to: copy)).map { copy }
+        #else
+        return nil
+        #endif
     }
 
     private func presentDocumentPicker() {
         let ofxType = UTType(filenameExtension: "ofx") ?? .data
         let qfxType = UTType(filenameExtension: "qfx") ?? .data
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [ofxType, qfxType, .commaSeparatedText])
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [ofxType, qfxType, .commaSeparatedText], asCopy: true)
         picker.delegate = self
         presenter?.present(picker, animated: true)
     }
 
-    private func runImport(fileURL: URL) {
-        guard let kind = StatementFileKind.detect(fromFileExtension: fileURL.pathExtension) else {
-            showAlert(title: "Formato não suportado", message: "Use um arquivo .ofx, .qfx ou .csv.")
-            return
-        }
+    private static let qaCopyPrefix = "qa-import-"
 
-        let accessed = fileURL.startAccessingSecurityScopedResource()
-        defer { if accessed { fileURL.stopAccessingSecurityScopedResource() } }
-
-        do {
-            let data = try Data(contentsOf: fileURL)
-            let importer = TransactionImporter(context: context)
-            let preview = try importer.preview(
-                data: data,
-                parser: kind.makeParser(),
-                bankName: pendingBankName ?? "Banco não identificado",
-                accountLabel: pendingAccountLabel
-            )
-            presentReview(preview, importer: importer)
-        } catch {
-            showAlert(title: "Não foi possível importar", message: Self.describe(error))
+    /// Copies left behind if the app died mid-import: `asCopy` puts them in
+    /// `tmp/<bundle id>-Inbox`. Only those and QA copies; tmp holds other files.
+    static func removeLeftoverCopies() {
+        let fileManager = FileManager.default
+        let tmp = fileManager.temporaryDirectory
+        for url in (try? fileManager.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? []
+        where url.lastPathComponent.hasSuffix("-Inbox") || url.lastPathComponent.hasPrefix(qaCopyPrefix) {
+            try? fileManager.removeItem(at: url)
         }
     }
 
-    private func presentReview(_ preview: ImportPreview, importer: TransactionImporter) {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MM/yyyy"
-        formatter.timeZone = preview.month.start.timeZoneForFormatting
-
-        let monthLabel = formatter.string(from: preview.month.start)
-        var lines = [
-            "Banco: \(preview.bankName) · \(preview.accountLabel ?? "")",
-            "Mês identificado: \(monthLabel)",
-            "Novos lançamentos: \(preview.transactionsToImport.count)",
-            "Duplicados ignorados: \(preview.duplicatesSkipped.count)",
-            "Fora do mês: \(preview.outOfRangeSkipped.count)",
-            "Receitas novas: \(money(preview.totalCredits))",
-            "Despesas novas: \(money(preview.totalDebits))",
-            "Total novo: \(money(preview.netTotal))",
-            "Confira os lançamentos e possíveis duplicados no arquivo original. Lançamentos idênticos sem identificador podem ser distintos."
-        ]
-        if let matches = preview.matchesExpectedTotal {
-            lines.append(matches ? "Confere com o total informado." : "Diferença em relação ao total informado: \(money(preview.discrepancy ?? 0))")
-        }
-
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "dd/MM/yyyy"
-        dateFormatter.timeZone = TimeZone(identifier: "UTC")
-        for transaction in preview.transactionsToImport {
-            lines.append("\(dateFormatter.string(from: transaction.date)) · \(transaction.description) · \(money(transaction.amount))")
-        }
-
-        let alert = UIAlertController(
-            title: "Revisar importação",
-            message: lines.joined(separator: "\n"),
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Confirmar e salvar", style: .default) { [weak self] _ in
-            self?.commit(preview, importer: importer)
-        })
-        presenter?.present(alert, animated: true)
+    /// Keeps the raw statement unreadable while the device is locked.
+    private func presentFlow(for file: URL) {
+        pickedFile = file
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
+        present(StatementImportFlow(importer: importer, fileURL: file))
     }
 
-    private func money(_ value: Decimal) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.locale = Locale(identifier: "pt_BR")
-        formatter.currencyCode = "BRL"
-        return formatter.string(from: value as NSDecimalNumber) ?? "—"
+    private func present(_ flow: StatementImportFlow) {
+        flow.onExit = { [weak self] exit in self?.finish(exit) }
+        let host = UIHostingController(rootView: StatementImportView(flow: flow))
+        host.presentationController?.delegate = self
+        presenter?.present(host, animated: true)
     }
 
-    private func commit(_ preview: ImportPreview, importer: TransactionImporter) {
-        do {
-            let count = try importer.commit(preview)
-            NotificationCenter.default.post(name: .init("StatementImported"), object: nil)
-            showAlert(title: "Importação concluída", message: "\(count) lançamento(s) salvo(s).")
-        } catch {
-            showAlert(title: "Não foi possível salvar", message: Self.describe(error))
+    private func finish(_ exit: StatementImportFlow.Exit) {
+        guard let sheet = presenter?.presentedViewController, !sheet.isBeingDismissed else { return }
+        discardPickedFile()
+        sheet.dismiss(animated: true) { [weak self] in
+            if exit == .pickAnother { self?.presentDocumentPicker() }
         }
     }
 
-    private func showAlert(title: String, message: String) {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
-        presenter?.present(alert, animated: true)
+    private func discardPickedFile() {
+        if let pickedFile {
+            try? FileManager.default.removeItem(at: pickedFile)
+        }
+        pickedFile = nil
     }
 
-    private static func describe(_ error: Error) -> String {
+    /// User-facing text; never echoes file contents.
+    static func describe(_ error: Error) -> String {
+        guard let error = error as? StatementImportError else {
+            return "Ocorreu um erro inesperado. Tente novamente."
+        }
         switch error {
-        case StatementParsingError.emptyFile:
+        case .unsupportedFormat:
+            return "Use um arquivo .ofx, .qfx ou .csv."
+        case .fileTooLarge(let maxBytes):
+            return "O arquivo passa de \(maxBytes / 1_048_576) MB. Exporte um período menor."
+        case .tooManyTransactions(let max):
+            return "O arquivo tem mais de \(max) lançamentos. Exporte um período menor."
+        case .emptyFile:
             return "O arquivo está vazio."
-        case StatementParsingError.unreadableEncoding:
+        case .unreadableEncoding:
             return "Não foi possível ler a codificação do arquivo."
-        case StatementParsingError.malformedRow(let detail):
-            return "Lançamento inválido no arquivo: \(detail)"
-        case TransactionImporterError.noMonthSelected:
+        case .binaryFile:
+            return "O arquivo não parece ser um extrato em texto (pode estar corrompido)."
+        case .missingColumns:
+            return "Não foi possível identificar as colunas de data, descrição e valor no cabeçalho do CSV."
+        case .invalidRow(let line, let field):
+            let what: String
+            switch field {
+            case .date: what = "data inválida"
+            case .amount: what = "valor inválido"
+            case .quotes: what = "aspas não fechadas"
+            case .columnCount: what = "colunas faltando"
+            case .missingTag: what = "campo obrigatório ausente"
+            }
+            return "Lançamento \(line): \(what)."
+        case .dateOutOfRange(let line):
+            return "Lançamento \(line): data fora do intervalo aceito (2000 até daqui a um ano)."
+        case .unsupportedCurrency(let code):
+            return "Moeda não suportada: \(code). Importe um extrato em BRL."
+        case .multipleAccounts:
+            return "O arquivo tem lançamentos de mais de uma conta. Exporte um extrato por conta."
+        case .noMonth:
             return "Não foi possível identificar o mês do extrato."
-        default:
-            return error.localizedDescription
+        case .storeUnavailable:
+            return "Os dados do app ainda não estão disponíveis. Desbloqueie o aparelho e tente de novo."
         }
     }
 }
@@ -181,14 +156,16 @@ final class StatementImportCoordinator: NSObject {
 extension StatementImportCoordinator: UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
+        pickedFile = url
         controller.dismiss(animated: true) { [weak self] in
-            self?.runImport(fileURL: url)
+            self?.presentFlow(for: url)
         }
     }
 }
 
-private extension Date {
-    var timeZoneForFormatting: TimeZone {
-        TimeZone(identifier: "UTC") ?? .current
+extension StatementImportCoordinator: UIAdaptivePresentationControllerDelegate {
+    /// Swipe-down on the sheet (disabled while the importer is running).
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        discardPickedFile()
     }
 }

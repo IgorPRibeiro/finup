@@ -2,6 +2,7 @@ import XCTest
 import CoreData
 @testable import finup
 
+@MainActor
 final class TransactionImporterTests: XCTestCase {
     private var persistence: PersistenceController!
     private var context: NSManagedObjectContext!
@@ -41,9 +42,9 @@ final class TransactionImporterTests: XCTestCase {
         super.tearDown()
     }
 
-    func testPreviewInfersDominantMonthAndSplitsOutOfRange() throws {
-        let importer = TransactionImporter(context: context)
-        let preview = try importer.preview(
+    func testPreviewInfersDominantMonthAndSplitsOutOfRange() async throws {
+        let importer = TransactionImporter(container: persistence.container)
+        let preview = try await importer.preview(
             data: sampleOFX.data(using: .utf8)!,
             parser: OFXStatementParser(),
             bankName: "Banco X",
@@ -56,15 +57,15 @@ final class TransactionImporterTests: XCTestCase {
         XCTAssertEqual(preview.netTotal, Decimal(string: "1454.10"))
     }
 
-    func testCommitPersistsOnlyInRangeTransactions() throws {
-        let importer = TransactionImporter(context: context)
-        let preview = try importer.preview(
+    func testCommitPersistsOnlyInRangeTransactions() async throws {
+        let importer = TransactionImporter(container: persistence.container)
+        let preview = try await importer.preview(
             data: sampleOFX.data(using: .utf8)!,
             parser: OFXStatementParser(),
             bankName: "Banco X",
             accountLabel: "0001"
         )
-        let inserted = try importer.commit(preview)
+        let inserted = try await importer.commit(preview)
         XCTAssertEqual(inserted, 2)
 
         let request = NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")
@@ -72,17 +73,17 @@ final class TransactionImporterTests: XCTestCase {
         XCTAssertEqual(stored.count, 2)
     }
 
-    func testReimportingSameFileSkipsDuplicates() throws {
-        let importer = TransactionImporter(context: context)
-        let firstPreview = try importer.preview(
+    func testReimportingSameFileSkipsDuplicates() async throws {
+        let importer = TransactionImporter(container: persistence.container)
+        let firstPreview = try await importer.preview(
             data: sampleOFX.data(using: .utf8)!,
             parser: OFXStatementParser(),
             bankName: "Banco X",
             accountLabel: "0001"
         )
-        try importer.commit(firstPreview)
+        try await importer.commit(firstPreview)
 
-        let secondPreview = try importer.preview(
+        let secondPreview = try await importer.preview(
             data: sampleOFX.data(using: .utf8)!,
             parser: OFXStatementParser(),
             bankName: "Banco X",
@@ -91,7 +92,7 @@ final class TransactionImporterTests: XCTestCase {
         XCTAssertEqual(secondPreview.transactionsToImport.count, 0)
         XCTAssertEqual(secondPreview.duplicatesSkipped.count, 2)
 
-        let inserted = try importer.commit(secondPreview)
+        let inserted = try await importer.commit(secondPreview)
         XCTAssertEqual(inserted, 0)
 
         let request = NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")
@@ -99,14 +100,14 @@ final class TransactionImporterTests: XCTestCase {
         XCTAssertEqual(stored.count, 2, "Re-importing the same statement must not duplicate rows")
     }
 
-    func testDuplicatesWithinTheSameFileAreOnlyImportedOnce() throws {
+    func testDuplicatesWithinTheSameFileAreOnlyImportedOnce() async throws {
         let csvWithRepeatedRow = """
         Data;Descrição;Valor
         03/02/2026;Padaria;-45,90
         03/02/2026;Padaria;-45,90
         """
-        let importer = TransactionImporter(context: context)
-        let preview = try importer.preview(
+        let importer = TransactionImporter(container: persistence.container)
+        let preview = try await importer.preview(
             data: csvWithRepeatedRow.data(using: .utf8)!,
             parser: CSVStatementParser(),
             bankName: "Banco X",
@@ -116,20 +117,20 @@ final class TransactionImporterTests: XCTestCase {
         XCTAssertEqual(preview.duplicatesSkipped.count, 1)
     }
 
-    func testConfirmingStalePreviewDoesNotDuplicate() throws {
-        let importer = TransactionImporter(context: context)
-        let preview = try importer.preview(data: Data(sampleOFX.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: "1")
-        XCTAssertEqual(try importer.commit(preview), 2)
-        XCTAssertEqual(try importer.commit(preview), 0)
+    func testConfirmingStalePreviewDoesNotDuplicate() async throws {
+        let importer = TransactionImporter(container: persistence.container)
+        let preview = try await importer.preview(data: Data(sampleOFX.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: "1")
+        let inserted2 = try await importer.commit(preview); XCTAssertEqual(inserted2, 2)
+        let inserted0 = try await importer.commit(preview); XCTAssertEqual(inserted0, 0)
         XCTAssertEqual(try context.count(for: NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")), 2)
     }
 
-    func testCommitDoesNotSaveUnrelatedPendingEdits() throws {
+    func testCommitDoesNotSaveUnrelatedPendingEdits() async throws {
         let pending = ImportedTransaction(context: context)
         pending.transactionDescription = "Rascunho incompleto"
-        let importer = TransactionImporter(context: context)
-        let preview = try importer.preview(data: Data(sampleOFX.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: "1")
-        XCTAssertEqual(try importer.commit(preview), 2)
+        let importer = TransactionImporter(container: persistence.container)
+        let preview = try await importer.preview(data: Data(sampleOFX.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: "1")
+        let inserted2 = try await importer.commit(preview); XCTAssertEqual(inserted2, 2)
         XCTAssertTrue(pending.isInserted)
         XCTAssertTrue(context.hasChanges)
         let reader = persistence.container.newBackgroundContext()
@@ -138,22 +139,22 @@ final class TransactionImporterTests: XCTestCase {
         }
     }
 
-    func testSQLiteStoreCanBeReopenedWithoutLosingAmountsOrDedupe() throws {
+    func testSQLiteStoreCanBeReopenedWithoutLosingAmountsOrDedupe() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("test.sqlite")
         let disk = PersistenceController(storeURL: url)
-        let importer = TransactionImporter(context: disk.container.viewContext)
-        let preview = try importer.preview(data: Data(sampleOFX.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: "1")
+        let importer = TransactionImporter(container: disk.container)
+        let preview = try await importer.preview(data: Data(sampleOFX.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: "1")
         XCTAssertFalse(disk.container.viewContext.hasChanges, "Review must not write")
-        try importer.commit(preview)
+        try await importer.commit(preview)
         for store in disk.container.persistentStoreCoordinator.persistentStores {
             try disk.container.persistentStoreCoordinator.remove(store)
         }
         let reopened = PersistenceController(storeURL: url)
-        let reader = TransactionImporter(context: reopened.container.viewContext)
-        let repeated = try reader.preview(data: Data(sampleOFX.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: "1")
+        let reader = TransactionImporter(container: reopened.container)
+        let repeated = try await reader.preview(data: Data(sampleOFX.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: "1")
         XCTAssertEqual(repeated.duplicatesSkipped.count, 2)
         XCTAssertTrue(repeated.transactionsToImport.isEmpty)
         let stored = try reopened.container.viewContext.fetch(NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction"))
@@ -163,32 +164,32 @@ final class TransactionImporterTests: XCTestCase {
         }
     }
 
-    func testMonthIncludesLastFractionalSecondButNotNextMonth() throws {
+    func testMonthIncludesLastFractionalSecondButNotNextMonth() async throws {
         let month = try DateInterval.month(year: 2026, month: 2)
         struct StubParser: StatementParser {
             let rows: [ParsedTransaction]
-            func parse(data: Data) throws -> [ParsedTransaction] { rows }
+            func parse(data: Data) throws -> ParsedStatement { ParsedStatement(transactions: rows, account: nil) }
         }
         let rows = [month.end.addingTimeInterval(-0.5), month.end].enumerated().map { index, date in
             ParsedTransaction(date: date, amount: -1, description: "Boundary", externalIdentifier: "id-\(index)", rawLine: "")
         }
-        let preview = try TransactionImporter(context: context).preview(data: Data(), parser: StubParser(rows: rows), bankName: "X", accountLabel: "1", month: month)
+        let preview = try await TransactionImporter(container: persistence.container).preview(data: Data(), parser: StubParser(rows: rows), bankName: "X", accountLabel: "1", month: month)
         XCTAssertEqual(preview.transactionsToImport.count, 1)
         XCTAssertEqual(preview.outOfRangeSkipped.count, 1)
     }
 
-    func testSameBankDifferentAccountsRemainSeparate() throws {
-        let importer = TransactionImporter(context: context)
+    func testSameBankDifferentAccountsRemainSeparate() async throws {
+        let importer = TransactionImporter(container: persistence.container)
         for account in ["1111", "2222"] {
-            let preview = try importer.preview(data: Data(sampleOFX.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: account)
-            XCTAssertEqual(try importer.commit(preview), 2)
+            let preview = try await importer.preview(data: Data(sampleOFX.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: account)
+            let inserted2 = try await importer.commit(preview); XCTAssertEqual(inserted2, 2)
         }
         XCTAssertEqual(try context.count(for: NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")), 4)
     }
 
-    func testExpectedTotalMismatchIsReported() throws {
-        let importer = TransactionImporter(context: context)
-        let preview = try importer.preview(
+    func testExpectedTotalMismatchIsReported() async throws {
+        let importer = TransactionImporter(container: persistence.container)
+        let preview = try await importer.preview(
             data: sampleOFX.data(using: .utf8)!,
             parser: OFXStatementParser(),
             bankName: "Banco X",
@@ -199,9 +200,9 @@ final class TransactionImporterTests: XCTestCase {
         XCTAssertEqual(preview.discrepancy, Decimal(string: "454.10"))
     }
 
-    func testExpectedTotalMatchIsReported() throws {
-        let importer = TransactionImporter(context: context)
-        let preview = try importer.preview(
+    func testExpectedTotalMatchIsReported() async throws {
+        let importer = TransactionImporter(container: persistence.container)
+        let preview = try await importer.preview(
             data: sampleOFX.data(using: .utf8)!,
             parser: OFXStatementParser(),
             bankName: "Banco X",
