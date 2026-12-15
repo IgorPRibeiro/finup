@@ -44,6 +44,7 @@ final class FinanceStore {
     /// Derived once per reload, not on every `body`.
     private(set) var points: [(date: Date, amount: Decimal)] = []
     private(set) var batches: [ImportBatch] = []
+    private(set) var banks: [String] = []
     private(set) var spentToday: Decimal = 0
     /// The user's local day (UTC midnight); refreshed on reload, so "Hoje"
     /// follows midnight once the app becomes active again.
@@ -94,6 +95,7 @@ final class FinanceStore {
             movements = fetched
             points = fetched.map { ($0.date, $0.amount) }
             batches = Self.batches(fetched)
+            banks = Set(fetched.map(\.bankName).filter { !$0.isEmpty }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             spentToday = Self.spent(on: today, in: fetched)
         } catch {
             loadFailed = true
@@ -141,9 +143,9 @@ final class FinanceStore {
     }
 
     /// Movements of one month grouped by day, newest day first.
-    static func days(_ movements: [Movement], inMonthOf month: Date) -> [(day: Date, items: [Movement])] {
+    static func days(_ movements: [Movement], inMonthOf month: Date, bank: String? = nil) -> [(day: Date, items: [Movement])] {
         guard let interval = SpendingSummary.calendar.dateInterval(of: .month, for: month) else { return [] }
-        let inMonth = movements.filter { $0.date >= interval.start && $0.date < interval.end }
+        let inMonth = movements.filter { $0.date >= interval.start && $0.date < interval.end && (bank == nil || $0.bankName == bank) }
         return Dictionary(grouping: inMonth, by: { $0.date })
             .map { (day: $0.key, items: $0.value) }
             .sorted { $0.day > $1.day }
