@@ -39,6 +39,18 @@ final class RedesignLogicTests: XCTestCase {
         XCTAssertEqual(days[0].items.count, 2)
     }
 
+    func testDaysFilterByBank() {
+        let d = day(2026, 11, 9)
+        func m(_ bank: String) -> Movement {
+            Movement(id: NSManagedObjectID(), date: d, amount: -1, title: "x", bankName: bank,
+                     accountLabel: "Conta", batchID: UUID(), importedAt: .now)
+        }
+        let all = [m("Nubank"), m("Itaú"), m("Nubank")]
+        XCTAssertEqual(FinanceStore.days(all, inMonthOf: d, bank: "Nubank")[0].items.count, 2)
+        XCTAssertEqual(FinanceStore.days(all, inMonthOf: d, bank: "Itaú")[0].items.count, 1)
+        XCTAssertEqual(FinanceStore.days(all, inMonthOf: d, bank: nil)[0].items.count, 3)
+    }
+
     func testTodayUsesTheLocalCalendarDay() {
         var saoPaulo = Calendar(identifier: .gregorian)
         saoPaulo.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
