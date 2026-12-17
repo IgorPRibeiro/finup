@@ -184,18 +184,11 @@ final class HTTPVoiceAPIClient: VoiceAPIClientProtocol {
         return String(base.prefix(VoiceRecordingLimits.maxDescriptionLength))
     }
 
-    private static func resolveEntryDate(rawDate: String?, referenceNow: Date) -> Date {
-        var localCalendar = Calendar(identifier: .gregorian)
-        localCalendar.timeZone = .current
+    static func resolveEntryDate(rawDate: String?, referenceNow: Date, calendar localCalendar: Calendar = .current) -> Date {
         let localComponents = localCalendar.dateComponents([.year, .month, .day], from: referenceNow)
         let currentYear = localComponents.year ?? 2026
-        let fallbackDate = SpendingSummary.calendar.date(
-            from: DateComponents(
-                year: localComponents.year,
-                month: localComponents.month,
-                day: localComponents.day
-            )
-        ) ?? SpendingSummary.calendar.startOfDay(for: referenceNow)
+        let fallbackDate = SpendingSummary.calendar.date(from: localComponents)
+            ?? SpendingSummary.calendar.startOfDay(for: referenceNow)
 
         guard let rawDate = rawDate?.trimmingCharacters(in: .whitespacesAndNewlines),
               rawDate.count == 10 else {

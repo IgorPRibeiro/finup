@@ -42,4 +42,4 @@ Scheme compartilhado `finup QA` (configuração QA: bundle `com.igorpr.finup.qa`
 - Transferências entre contas próprias e pagamento de fatura ainda contam como entrada/saída no dashboard.
 - Dedupe por conteúdo pode confundir lançamentos idênticos sem FITID/ID.
 - Mês do extrato é inferido pelas datas.
-- OFX rejeita moeda diferente de BRL; datas exibidas em UTC.
+- OFX rejeita moeda diferente de BRL. Datas são dias civis guardados à meia-noite UTC e exibidas em UTC (corretas); "hoje" e lançamentos manuais/por voz usam o dia civil local (`FinanceStore.today`).
