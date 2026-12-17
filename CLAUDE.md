@@ -40,6 +40,6 @@ Scheme compartilhado `finup QA` (configuração QA: bundle `com.igorpr.finup.qa`
 ## Limitações conhecidas
 
 - Transferências entre contas próprias e pagamento de fatura ainda contam como entrada/saída no dashboard.
-- Dedupe por conteúdo pode confundir lançamentos idênticos sem FITID/ID.
+- Sem FITID/ID, lançamentos idênticos no mesmo arquivo são contados por ocorrência (chave com sufixo `#n`); reimportar um arquivo editado com menos repetições não remove nada.
 - Mês do extrato é inferido pelas datas.
 - OFX rejeita moeda diferente de BRL; datas exibidas em UTC.
