@@ -196,8 +196,8 @@ final class TransactionImporter: @unchecked Sendable {
         guard let first = dates.min(), let last = dates.max() else { return }
         let gap = Double(TransferMatcher.maxDayGap) * 86_400
         let request = NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")
-        request.predicate = NSPredicate(format: "isTransfer == NO AND date >= %@ AND date <= %@",
-                                        first.addingTimeInterval(-gap) as NSDate, last.addingTimeInterval(gap) as NSDate)
+        request.predicate = NSPredicate(format: "isTransfer == NO AND importBatchID != %@ AND date >= %@ AND date <= %@",
+                                        VoiceBatchConstants.batchID as NSUUID, first.addingTimeInterval(-gap) as NSDate, last.addingTimeInterval(gap) as NSDate)
         let rows = try context.fetch(request)
         let ids = TransferMatcher.transferIDs(rows.compactMap { row -> TransferMatcher.Candidate<NSManagedObjectID>? in
             guard let date = row.date, let amount = row.amount?.decimalValue else { return nil }
