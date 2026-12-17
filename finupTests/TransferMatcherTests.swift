@@ -79,4 +79,22 @@ final class TransferMatcherTests: XCTestCase {
         XCTAssertEqual(marked.count, 2)
         XCTAssertFalse(marked.contains { $0.transactionDescription == "CAFE" })
     }
+
+    func testVoiceEntriesNeverPairWithImportedCredits() async throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let voice = ImportedTransaction(context: context)
+        voice.id = UUID(); voice.date = date(2026, 2, 3); voice.amount = -50; voice.transactionDescription = "mercado"
+        voice.bankName = "Voz"; voice.dedupeKey = "voice-1"; voice.importBatchID = VoiceBatchConstants.batchID; voice.createdAt = Date()
+        try context.save()
+        let importer = TransactionImporter(container: persistence.container)
+        let interval = try DateInterval.month(year: 2026, month: 2, calendar: SpendingSummary.calendar)
+        let credit = ParsedTransaction(date: date(2026, 2, 4), amount: 50, description: "PIX RECEBIDO", externalIdentifier: nil, rawLine: "x")
+        try await importer.commit(ImportPreview(bankName: "Nubank", accountLabel: "1", sourceAccount: nil, month: interval,
+            transactionsToImport: [credit], duplicatesSkipped: [], outOfRangeSkipped: [], expectedNetTotal: nil))
+        context.refreshAllObjects()
+        let rows = try context.fetch(NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction"))
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertTrue(rows.allSatisfy { !$0.isTransfer })
+    }
 }
