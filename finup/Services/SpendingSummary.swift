@@ -44,8 +44,8 @@ struct MonthBalance: Equatable {
 
 /// Aggregates imported movements: negative amounts are spending, positive are
 /// income (salary, bonus, any credit).
-/// ponytail: own-account transfers and card-bill payments still count as
-/// income/spending; exclude them once transactions get a category.
+/// Callers pass only real movements (transfers and card-bill payments are
+/// filtered out beforehand, see `FinanceStore.points`).
 enum SpendingSummary {
     /// Statement dates are stored at UTC midnight, so bucket in UTC too.
     static let calendar: Calendar = {

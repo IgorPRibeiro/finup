@@ -21,6 +21,7 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - `finup/Views/HomeView.swift`, `LedgerView.swift`, `ImportHubView.swift` — Início, Extrato, Importar (dados reais).
 - `finup/Views/ManualEntryView.swift`, `DailyLimitView.swift` — receita/gasto manual e limite: só UI (sem persistência ainda).
 - `finup/Views/VoiceEntryView.swift` + `finup/Services/Voice/` — gravação (≤ 15 s), envio à finup-api, revisão editável e gravação no Core Data; URL/token no Keychain (tela "Configurar API").
+- `finup/Services/TransferMatcher.swift` — detecção pura de transferências/pagamento de fatura (rodada ao fim de `TransactionImporter.commit`).
 - `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo).
 - `api/` — finup-api (Node 26, sem deps): transcrição por voz via OpenRouter; `npm test` em `api/`. Deploy: `.github/workflows/api.yml` → VM OCI (Docker Compose atrás do nginx do host, `api/nginx.conf`). Segredos só no `api/.env` da VM.
 - `finupTests/` — XCTests (parsers, dedupe, importer, SQLite reaberto, limite mensal).
@@ -39,7 +40,7 @@ Scheme compartilhado `finup QA` (configuração QA: bundle `com.igorpr.finup.qa`
 
 ## Limitações conhecidas
 
-- Transferências entre contas próprias e pagamento de fatura ainda contam como entrada/saída no dashboard.
+- Transferências entre contas próprias (par de mesmo valor, sinais opostos, contas diferentes, ≤ 2 dias) e pagamento de fatura (padrões de descrição em `TransferMatcher`) são marcados em `isTransfer` após cada importação e ficam fora de receita/despesa; marcação manual por menu de contexto no Extrato. Lançamento desmarcado à mão pode ser remarcado numa importação próxima; pareamento é guloso (data mais próxima).
 - Dedupe por conteúdo pode confundir lançamentos idênticos sem FITID/ID.
 - Mês do extrato é inferido pelas datas.
 - OFX rejeita moeda diferente de BRL; datas exibidas em UTC.

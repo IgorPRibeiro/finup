@@ -17,6 +17,8 @@ struct Movement: Identifiable, Equatable {
     let accountLabel: String?
     let batchID: UUID
     let importedAt: Date
+    /// Own-account transfer or card-bill payment: shown, never counted.
+    var isTransfer = false
 
     var source: String { [bankName, accountLabel].compactMap { $0 }.joined(separator: " · ") }
     var isVoiceEntry: Bool { batchID == VoiceBatchConstants.batchID }
@@ -34,8 +36,8 @@ struct ImportBatch: Identifiable, Equatable {
     let debits: Decimal
 }
 
-/// Read-only view of the store for the main screens; reloads after every
-/// import (`StatementImported`). Never writes.
+/// View of the store for the main screens; reloads after every import
+/// (`StatementImported`). Writes only the manual transfer flag.
 @MainActor
 @Observable
 final class FinanceStore {
@@ -84,7 +86,7 @@ final class FinanceStore {
                     id: row.objectID, date: date, amount: row.amount?.decimalValue ?? 0,
                     title: row.transactionDescription ?? "", bankName: row.bankName ?? "",
                     accountLabel: row.accountLabel, batchID: row.importBatchID ?? Self.unbatched,
-                    importedAt: row.createdAt ?? date
+                    importedAt: row.createdAt ?? date, isTransfer: row.isTransfer
                 )
             }
             loadFailed = false
@@ -93,13 +95,21 @@ final class FinanceStore {
                 return
             }
             movements = fetched
-            points = fetched.map { ($0.date, $0.amount) }
+            points = fetched.filter { !$0.isTransfer }.map { ($0.date, $0.amount) }
             batches = Self.batches(fetched)
             banks = Set(fetched.map(\.bankName).filter { !$0.isEmpty }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             spentToday = Self.spent(on: today, in: fetched)
         } catch {
             loadFailed = true
         }
+    }
+
+    /// Manually marks/unmarks a movement as transfer, then reloads.
+    func setTransfer(_ movement: Movement, _ value: Bool) {
+        guard let row = try? context.existingObject(with: movement.id) as? ImportedTransaction else { return }
+        row.isTransfer = value
+        do { try context.save() } catch { context.rollback() }
+        reload()
     }
 
     /// Rows saved without a batch id share one stable group.
@@ -111,7 +121,7 @@ final class FinanceStore {
     var reference: Date { min(movements.first?.date ?? today, today) }
 
     static func spent(on day: Date, in movements: [Movement]) -> Decimal {
-        movements.filter { $0.date == day && $0.amount < 0 }.reduce(0) { $0 - $1.amount }
+        movements.filter { $0.date == day && $0.amount < 0 && !$0.isTransfer }.reduce(0) { $0 - $1.amount }
     }
 
     // MARK: - Pure helpers
