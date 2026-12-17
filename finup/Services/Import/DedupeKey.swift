@@ -37,6 +37,13 @@ enum DedupeKey {
         return "hash:\(hex)"
     }
 
+    /// Two identical rows in one file (e.g. two coffees, same day and price)
+    /// hash the same. The 1st keeps the plain key, so rows already saved still
+    /// match; the nth gets a `#n` suffix so it is not mistaken for the 1st.
+    static func occurrence(_ key: String, _ n: Int) -> String {
+        n > 1 ? "\(key)#\(n)" : key
+    }
+
     /// The CSV parser used to read "05/02/25" as year 0025. Returns that
     /// date for a movement in 2000–2099 so rows stored back then still match.
     static func legacyTwoDigitYearDate(_ date: Date) -> Date? {
