@@ -47,6 +47,17 @@ final class RedesignLogicTests: XCTestCase {
         XCTAssertEqual(FinanceStore.today(now: lateEvening, calendar: saoPaulo), day(2026, 11, 14))
     }
 
+    func testVoiceFallbackDateUsesLocalCalendarDay() {
+        var saoPaulo = Calendar(identifier: .gregorian)
+        saoPaulo.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
+        // 23h do dia 10 local já é dia 11 em UTC; 00h30 do dia 11 local ainda é dia 11.
+        let at23 = saoPaulo.date(from: DateComponents(year: 2026, month: 11, day: 10, hour: 23))!
+        let at0030 = saoPaulo.date(from: DateComponents(year: 2026, month: 11, day: 11, hour: 0, minute: 30))!
+        XCTAssertEqual(HTTPVoiceAPIClient.resolveEntryDate(rawDate: nil, referenceNow: at23, calendar: saoPaulo), day(2026, 11, 10))
+        XCTAssertEqual(HTTPVoiceAPIClient.resolveEntryDate(rawDate: nil, referenceNow: at0030, calendar: saoPaulo), day(2026, 11, 11))
+        XCTAssertEqual(FinanceStore.today(now: at0030, calendar: saoPaulo), day(2026, 11, 11))
+    }
+
     func testSavingsNote() {
         XCTAssertNil(LedgerView.savingsNote(MonthBalance(income: 0, spent: 10)))
         XCTAssertEqual(LedgerView.savingsNote(MonthBalance(income: 200, spent: 100))?.good, true)
