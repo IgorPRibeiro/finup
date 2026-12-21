@@ -117,8 +117,15 @@ final class TransferMatcherTests: XCTestCase {
     func testRefundsNeverPair() {
         XCTAssertTrue(TransferMatcher.transferIDs([
             c(1, date(2026, 11, 10), -50, "Conta"), c(2, date(2026, 11, 10), 50, "Outra", "Reembolso"),
-            c(3, date(2026, 11, 10), -60, "Conta"), c(4, date(2026, 11, 10), 60, "Cartao", "LOJA", card: true),
+            c(3, date(2026, 11, 10), -60, "Conta"), c(4, date(2026, 11, 10), 60, "Cartao", "Estorno loja", card: true),
         ]).isEmpty)
+    }
+
+    func testCardCreditWithoutRefundWordPairsWithTheBillDebit() {
+        XCTAssertEqual(TransferMatcher.transferIDs([
+            c(1, date(2026, 11, 10), -900, "Conta", "Pagamento de fatura"),
+            c(2, date(2026, 11, 10), 900, "Cartao", "Crédito automático", card: true),
+        ]), [1, 2])
     }
 
     func testCardPaymentCreditIsMarkedAloneButAReversedPaymentIsARefund() {

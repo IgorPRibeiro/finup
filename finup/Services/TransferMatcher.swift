@@ -35,12 +35,13 @@ enum TransferMatcher {
     /// ids to mark as transfer. Pairs (same absolute value, opposite signs,
     /// different sources, <= 2 days apart; one pair per movement) come first;
     /// a lone bill-payment debit (account) or payment credit (card) is then
-    /// marked even without a counterpart. Card purchases and refunds never match.
+    /// marked even without a counterpart. Card purchases and movements described
+    /// as refunds never match; any other card credit can pair.
     /// ponytail: greedy nearest-date matching; ambiguous triples may pair the
     /// "wrong" two, fixable by the manual toggle.
     static func transferIDs<ID: Hashable>(_ candidates: [Candidate<ID>]) -> Set<ID> {
         let sorted = candidates
-            .filter { !($0.isCard && $0.amount < 0) && !isRefund(amount: $0.amount, description: $0.description, isCard: $0.isCard) }
+            .filter { !($0.isCard && $0.amount < 0) && !($0.amount > 0 && hasRefundWord($0.description)) }
             .sorted { $0.date < $1.date }
         var marked = Set<ID>()
         for (i, a) in sorted.enumerated() where !marked.contains(a.id) {
@@ -65,14 +66,18 @@ enum TransferMatcher {
     /// card every credit that is not a bill payment is one.
     static func isRefund(amount: Decimal, description: String, isCard: Bool) -> Bool {
         guard amount > 0 else { return false }
+        return hasRefundWord(description) || (isCard && !isCardPayment(description))
+    }
+
+    private static func hasRefundWord(_ description: String) -> Bool {
         let text = normalized(description)
-        return refundPatterns.contains { text.contains($0) } || (isCard && !isCardPayment(description))
+        return refundPatterns.contains { text.contains($0) }
     }
 
     /// "Estorno pagamento ..." is a refund, not a payment.
     private static func isCardPayment(_ description: String) -> Bool {
+        guard !hasRefundWord(description) else { return false }
         let text = normalized(description)
-        guard !refundPatterns.contains(where: { text.contains($0) }) else { return false }
         return isBillPayment(description) || cardPaymentPatterns.contains { text.contains($0) }
     }
 
