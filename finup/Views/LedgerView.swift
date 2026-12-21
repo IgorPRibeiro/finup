@@ -74,8 +74,8 @@ struct LedgerView: View {
     private func matches(_ movement: Movement) -> Bool {
         let kind = switch filter {
         case .all: true
-        case .income: movement.amount > 0
-        case .spending: movement.amount < 0
+        case .income: movement.amount > 0 && !movement.isRefund
+        case .spending: movement.amount < 0 || movement.isRefund
         }
         return kind && Self.matches(movement, query: query)
     }
@@ -196,7 +196,7 @@ struct LedgerView: View {
 
     private var balance: some View {
         let balance = SpendingSummary.monthBalance(
-            activeBank == nil ? store.points : store.movements.filter { $0.bankName == activeBank }.map { ($0.date, $0.amount) },
+            activeBank == nil ? store.points : FinanceStore.points(store.movements.filter { $0.bankName == activeBank }),
             containing: month)
         let monthName = ImportFormat.month(month).components(separatedBy: " ").first?.lowercased() ?? ""
         return VStack(alignment: .leading, spacing: 16) {
@@ -253,7 +253,7 @@ struct LedgerView: View {
     }
 
     private func dayGroup(_ day: Date, _ items: [Movement]) -> some View {
-        let net = items.reduce(Decimal(0)) { $0 + $1.amount }
+        let net = FinanceStore.points(items).reduce(Decimal(0)) { $0 + $1.amount }
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(Self.dayTitle(day).uppercased(with: ImportFormat.locale)).font(.footnote.weight(.semibold)).tracking(0.5)
@@ -267,7 +267,13 @@ struct LedgerView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, movement in
-                    MovementRow(movement: movement, meta: movement.source, badge: movement.isVoiceEntry ? "Voz" : "Importado")
+                    MovementRow(movement: movement, meta: movement.source, badge: movement.isTransfer ? "Transferência" : movement.isRefund ? "Estorno" : movement.isVoiceEntry ? "Voz" : "Importado")
+                        .contextMenu {
+                            Button(movement.isTransfer ? "Não é transferência" : "Marcar como transferência",
+                                   systemImage: "arrow.left.arrow.right") {
+                                store.setTransfer(movement, !movement.isTransfer)
+                            }
+                        }
                         .overlay(alignment: .top) {
                             if index > 0 { Theme.separator.frame(height: 1).padding(.leading, 52) }
                         }

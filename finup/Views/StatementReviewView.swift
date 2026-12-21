@@ -19,7 +19,7 @@ struct StatementReviewView: View {
                     mismatchNotice(suffix)
                 }
                 transactions
-                Text("Confira com o extrato original. Lançamentos idênticos sem identificador do banco podem ser tratados como duplicados.")
+                Text("Confira com o extrato original.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

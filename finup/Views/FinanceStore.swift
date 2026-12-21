@@ -17,6 +17,10 @@ struct Movement: Identifiable, Equatable {
     let accountLabel: String?
     let batchID: UUID
     let importedAt: Date
+    /// Own-account transfer or card-bill payment: shown, never counted.
+    var isTransfer = false
+    /// Money coming back: reduces spending instead of counting as income.
+    var isRefund = false
 
     var source: String { [bankName, accountLabel].compactMap { $0 }.joined(separator: " · ") }
     var isVoiceEntry: Bool { batchID == VoiceBatchConstants.batchID }
@@ -34,15 +38,15 @@ struct ImportBatch: Identifiable, Equatable {
     let debits: Decimal
 }
 
-/// Read-only view of the store for the main screens; reloads after every
-/// import (`StatementImported`). Never writes.
+/// View of the store for the main screens; reloads after every import
+/// (`StatementImported`). Writes only the manual transfer choice.
 @MainActor
 @Observable
 final class FinanceStore {
     private(set) var movements: [Movement] = []
     private(set) var loadFailed = false
     /// Derived once per reload, not on every `body`.
-    private(set) var points: [(date: Date, amount: Decimal)] = []
+    private(set) var points: [SpendingPoint] = []
     private(set) var batches: [ImportBatch] = []
     private(set) var banks: [String] = []
     private(set) var spentToday: Decimal = 0
@@ -77,14 +81,19 @@ final class FinanceStore {
         }
         let request = NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false), NSSortDescriptor(key: "createdAt", ascending: false)]
+        // The importer changes existing rows from another context.
+        request.shouldRefreshRefetchedObjects = true
         do {
             let fetched = try context.fetch(request).compactMap { row -> Movement? in
                 guard let date = row.date else { return nil }
+                let amount = row.amount?.decimalValue ?? 0
+                let title = row.transactionDescription ?? ""
                 return Movement(
-                    id: row.objectID, date: date, amount: row.amount?.decimalValue ?? 0,
-                    title: row.transactionDescription ?? "", bankName: row.bankName ?? "",
+                    id: row.objectID, date: date, amount: amount,
+                    title: title, bankName: row.bankName ?? "",
                     accountLabel: row.accountLabel, batchID: row.importBatchID ?? Self.unbatched,
-                    importedAt: row.createdAt ?? date
+                    importedAt: row.createdAt ?? date, isTransfer: row.isTransfer,
+                    isRefund: TransferMatcher.isRefund(amount: amount, description: title, isCard: row.isCard)
                 )
             }
             loadFailed = false
@@ -93,13 +102,22 @@ final class FinanceStore {
                 return
             }
             movements = fetched
-            points = fetched.map { ($0.date, $0.amount) }
+            points = Self.points(fetched)
             batches = Self.batches(fetched)
             banks = Set(fetched.map(\.bankName).filter { !$0.isEmpty }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             spentToday = Self.spent(on: today, in: fetched)
         } catch {
             loadFailed = true
         }
+    }
+
+    /// Manually marks/unmarks a movement as transfer, then reloads.
+    func setTransfer(_ movement: Movement, _ value: Bool) {
+        guard let row = try? context.existingObject(with: movement.id) as? ImportedTransaction else { return }
+        row.isTransfer = value
+        row.transferSetByUser = true
+        do { try context.save() } catch { context.rollback() }
+        reload()
     }
 
     /// Rows saved without a batch id share one stable group.
@@ -110,8 +128,13 @@ final class FinanceStore {
     /// an empty current month.
     var reference: Date { min(movements.first?.date ?? today, today) }
 
+    /// What counts in totals: transfers and bill payments are left out.
+    static func points(_ movements: [Movement]) -> [SpendingPoint] {
+        movements.filter { !$0.isTransfer }.map { SpendingPoint(date: $0.date, amount: $0.amount, isRefund: $0.isRefund) }
+    }
+
     static func spent(on day: Date, in movements: [Movement]) -> Decimal {
-        movements.filter { $0.date == day && $0.amount < 0 }.reduce(0) { $0 - $1.amount }
+        points(movements).filter { $0.date == day && $0.isSpending }.reduce(0) { $0 - $1.amount }
     }
 
     // MARK: - Pure helpers
