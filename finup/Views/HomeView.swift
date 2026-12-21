@@ -234,7 +234,8 @@ struct SpendingCard: View {
     }
 
     private func bar(_ bucket: SpendingBucket, isLast: Bool, peak: Decimal) -> some View {
-        let ratio = peak > 0 ? (bucket.spent / peak as NSDecimalNumber).doubleValue : 0
+        // Refunds can leave a period negative: no bar, never a negative height.
+        let ratio = peak > 0 ? max(0, (bucket.spent / peak as NSDecimalNumber).doubleValue) : 0
         return VStack(spacing: 8) {
             Text(isLast ? Self.compact(bucket.spent) : " ")
                 .font(.caption2.weight(.semibold))
@@ -336,7 +337,7 @@ struct MovementRow: View {
         .padding(.vertical, 12)
         .frame(minHeight: 68)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(movement.title), \(isIncome ? "entrada" : "saída") de \(ImportFormat.money(abs(movement.amount))), \(meta)")
+        .accessibilityLabel("\(movement.title), \(isIncome ? "entrada" : "saída") de \(ImportFormat.money(abs(movement.amount))), \(meta)\(badge.map { ", \($0)" } ?? "")")
     }
 
     private func amountText(_ isIncome: Bool) -> some View {

@@ -100,19 +100,75 @@ final class TransactionImporterTests: XCTestCase {
         XCTAssertEqual(stored.count, 2, "Re-importing the same statement must not duplicate rows")
     }
 
-    func testDuplicatesWithinTheSameFileAreOnlyImportedOnce() async throws {
-        let csvWithRepeatedRow = """
+    private let twoCoffeesCSV = """
         Data;Descrição;Valor
-        03/02/2026;Padaria;-45,90
-        03/02/2026;Padaria;-45,90
+        03/02/2026;Cafe;-8,00
+        03/02/2026;Cafe;-8,00
         """
+
+    private func csvPreview(_ csv: String, _ importer: TransactionImporter) async throws -> ImportPreview {
+        try await importer.preview(data: Data(csv.utf8), parser: CSVStatementParser(), bankName: "Banco X", accountLabel: nil)
+    }
+
+    private func storedCount() throws -> Int {
+        try context.count(for: NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction"))
+    }
+
+    func testIdenticalRowsWithoutIDInTheSameFileAreBothImported() async throws {
         let importer = TransactionImporter(container: persistence.container)
-        let preview = try await importer.preview(
-            data: csvWithRepeatedRow.data(using: .utf8)!,
-            parser: CSVStatementParser(),
-            bankName: "Banco X",
-            accountLabel: nil
-        )
+        let preview = try await csvPreview(twoCoffeesCSV, importer)
+        XCTAssertEqual(preview.transactionsToImport.count, 2)
+        XCTAssertEqual(preview.duplicatesSkipped.count, 0)
+        let inserted = try await importer.commit(preview)
+        XCTAssertEqual(inserted, 2)
+        XCTAssertEqual(try storedCount(), 2)
+    }
+
+    func testReimportingFileWithIdenticalRowsImportsNothing() async throws {
+        let importer = TransactionImporter(container: persistence.container)
+        try await importer.commit(try await csvPreview(twoCoffeesCSV, importer))
+        let again = try await csvPreview(twoCoffeesCSV, importer)
+        XCTAssertEqual(again.transactionsToImport.count, 0)
+        XCTAssertEqual(again.duplicatesSkipped.count, 2)
+        XCTAssertEqual(try storedCount(), 2)
+    }
+
+    func testStoreWithOneCoffeeFromOldVersionImportsOnlyTheSecond() async throws {
+        let oldKey = DedupeKey.make(bankName: "Banco X", accountLabel: nil, date: try DateInterval.month(year: 2026, month: 2).start.addingTimeInterval(2 * 86400),
+                                    amount: -8, description: "Cafe", externalIdentifier: nil)
+        let old = ImportedTransaction(context: context)
+        old.id = UUID(); old.date = Date(); old.amount = -8; old.transactionDescription = "Cafe"
+        old.bankName = "Banco X"; old.currencyCode = "BRL"; old.dedupeKey = oldKey; old.importBatchID = UUID(); old.createdAt = Date()
+        try context.save()
+
+        let importer = TransactionImporter(container: persistence.container)
+        let preview = try await csvPreview(twoCoffeesCSV, importer)
+        XCTAssertEqual(preview.transactionsToImport.count, 1)
+        XCTAssertEqual(preview.duplicatesSkipped.count, 1)
+        let inserted = try await importer.commit(preview)
+        XCTAssertEqual(inserted, 1)
+        XCTAssertEqual(try storedCount(), 2)
+    }
+
+    func testRepeatedExternalIdentifierInTheSameFileIsStillDuplicate() async throws {
+        let ofx = """
+        <OFX>
+        <STMTTRN>
+        <DTPOSTED>20260203000000
+        <TRNAMT>-8.00
+        <FITID>SAME
+        <MEMO>CAFE
+        </STMTTRN>
+        <STMTTRN>
+        <DTPOSTED>20260203000000
+        <TRNAMT>-8.00
+        <FITID>SAME
+        <MEMO>CAFE
+        </STMTTRN>
+        </OFX>
+        """
+        let preview = try await TransactionImporter(container: persistence.container)
+            .preview(data: Data(ofx.utf8), parser: OFXStatementParser(), bankName: "Banco X", accountLabel: "1")
         XCTAssertEqual(preview.transactionsToImport.count, 1)
         XCTAssertEqual(preview.duplicatesSkipped.count, 1)
     }
@@ -211,5 +267,45 @@ final class TransactionImporterTests: XCTestCase {
         )
         XCTAssertEqual(preview.matchesExpectedTotal, true)
         XCTAssertEqual(preview.discrepancy, 0)
+    }
+
+    // MARK: - Casos de borda (#15)
+
+    func testRefundOnCardIsParsedAsPositiveAmountInTheSameImport() async throws {
+        let preview = try await csvPreview("""
+            Data;Descrição;Valor
+            05/11/2026;Loja;-100,00
+            06/11/2026;Estorno Loja;100,00
+            """, TransactionImporter(container: persistence.container))
+        XCTAssertEqual(preview.transactionsToImport.map(\.amount), [-100, 100])
+    }
+
+    func testInstallmentOnlyTheMonthRowCountsOthersAreOutOfRange() async throws {
+        let preview = try await csvPreview("""
+            Data;Descrição;Valor
+            10/10/2026;Geladeira 1/3;-300,00
+            10/11/2026;Geladeira 2/3;-300,00
+            10/11/2026;Mercado;-50,00
+            10/12/2026;Geladeira 3/3;-300,00
+            """, TransactionImporter(container: persistence.container))
+        XCTAssertEqual(preview.transactionsToImport.map(\.description).sorted(), ["Geladeira 2/3", "Mercado"])
+        XCTAssertEqual(preview.outOfRangeSkipped.count, 2)
+        XCTAssertEqual(preview.totalDebits, -350)
+    }
+
+    func testYearBoundaryRowsLandInTheRightMonthsInUTC() async throws {
+        let importer = TransactionImporter(container: persistence.container)
+        let csv = """
+            Data;Descrição;Valor
+            31/12/2026;Ceia;-10,00
+            01/01/2027;Festa;-20,00
+            """
+        let dec = try await importer.preview(data: Data(csv.utf8), parser: CSVStatementParser(), bankName: "B", accountLabel: nil,
+                                             month: DateInterval.month(year: 2026, month: 12))
+        XCTAssertEqual(dec.transactionsToImport.map(\.description), ["Ceia"])
+        XCTAssertEqual(dec.outOfRangeSkipped.map(\.description), ["Festa"])
+        let jan = try await importer.preview(data: Data(csv.utf8), parser: CSVStatementParser(), bankName: "B", accountLabel: nil,
+                                             month: DateInterval.month(year: 2027, month: 1))
+        XCTAssertEqual(jan.transactionsToImport.map(\.description), ["Festa"])
     }
 }

@@ -18,6 +18,10 @@ struct ImportPreview: Sendable {
 
     /// New movements that would be saved if the import is confirmed.
     let transactionsToImport: [ParsedTransaction]
+    /// Occurrence (1-based) of each `transactionsToImport` row among identical
+    /// rows of the file, parallel to it; feeds the dedupe key at commit.
+    /// Empty means every row is the 1st.
+    var occurrences: [Int] = []
     /// Movements that match one already imported (same bank/account), either
     /// because they were already in the local store or repeated inside the
     /// file itself.
@@ -40,6 +44,9 @@ struct ImportPreview: Sendable {
     /// Optional total taken from the original statement (its footer or the
     /// bank app), used to check the import against the source of truth.
     let expectedNetTotal: Decimal?
+
+    /// The account is a credit card.
+    var isCard = false
 
     /// `nil` when there is nothing to compare against; `0` means the import
     /// matches the statement exactly.
