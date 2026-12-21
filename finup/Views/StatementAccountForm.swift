@@ -71,6 +71,7 @@ struct StatementAccountForm: View {
                         .submitLabel(.continue)
                         .onSubmit(flow.review)
                 }
+                Toggle("Cartão de crédito", isOn: $flow.isCard)
             } header: {
                 Text("Banco e conta")
             } footer: {

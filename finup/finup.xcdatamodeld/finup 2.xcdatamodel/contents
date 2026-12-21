@@ -11,9 +11,11 @@
         <attribute name="externalIdentifier" optional="YES" attributeType="String"/>
         <attribute name="id" attributeType="UUID" usesScalarValueType="NO"/>
         <attribute name="importBatchID" attributeType="UUID" usesScalarValueType="NO"/>
+        <attribute name="isCard" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
         <attribute name="isTransfer" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
         <attribute name="rawLine" optional="YES" attributeType="String"/>
         <attribute name="transactionDescription" attributeType="String"/>
+        <attribute name="transferSetByUser" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
         <uniquenessConstraints>
             <uniquenessConstraint>
                 <constraint value="dedupeKey"/>
