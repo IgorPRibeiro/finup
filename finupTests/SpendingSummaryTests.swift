@@ -50,4 +50,51 @@ final class SpendingSummaryTests: XCTestCase {
         let balance = SpendingSummary.monthBalance([(date(2026, 11, 2), 100), (date(2026, 11, 3), -250)], containing: date(2026, 11, 1))
         XCTAssertEqual(balance.leftover, -150)
     }
+
+    // MARK: - Casos de borda (#15), com o importador real
+
+    @MainActor
+    private func imported(_ csv: String, year: Int, month: Int) async throws -> [(date: Date, amount: Decimal)] {
+        let importer = TransactionImporter(container: PersistenceController(inMemory: true).container)
+        let preview = try await importer.preview(data: Data(csv.utf8), parser: CSVStatementParser(), bankName: "B", accountLabel: nil,
+                                             month: DateInterval.month(year: year, month: month))
+        return preview.transactionsToImport.map { ($0.date, $0.amount) }
+    }
+
+    /// Comportamento ATUAL: estorno (valor positivo) vira income; NAO reduz `spent`.
+    @MainActor
+    func testRefundCurrentlyCountsAsIncomeAndDoesNotReduceSpent() async throws {
+        let rows = try await imported("""
+            Data;Descrição;Valor
+            05/11/2026;Loja;-100,00
+            06/11/2026;Estorno Loja;100,00
+            """, year: 2026, month: 11)
+        let balance = SpendingSummary.monthBalance(rows, containing: date(2026, 11, 1))
+        XCTAssertEqual(balance.spent, 100)
+        XCTAssertEqual(balance.income, 100)
+    }
+
+    @MainActor
+    func testOnlyTheInstallmentOfTheMonthCountsAsSpending() async throws {
+        let rows = try await imported("""
+            Data;Descrição;Valor
+            10/10/2026;Geladeira 1/3;-300,00
+            10/11/2026;Geladeira 2/3;-300,00
+            10/12/2026;Geladeira 3/3;-300,00
+            """, year: 2026, month: 11)
+        XCTAssertEqual(rows.count, 1, "só a parcela do mês é importada")
+        XCTAssertEqual(SpendingSummary.monthBalance(rows, containing: date(2026, 11, 1)).spent, 300)
+    }
+
+    @MainActor
+    func testDec31AndJan1FallInTheirOwnMonths() async throws {
+        let rows = try await imported("""
+            Data;Descrição;Valor
+            31/12/2026;Ceia;-10,00
+            01/01/2027;Festa;-20,00
+            """, year: 2026, month: 12)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(SpendingSummary.monthBalance(rows, containing: date(2026, 12, 15)).spent, 10)
+        XCTAssertEqual(SpendingSummary.monthBalance(rows, containing: date(2027, 1, 15)).spent, 0)
+    }
 }

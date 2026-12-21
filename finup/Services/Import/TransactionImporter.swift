@@ -109,12 +109,20 @@ final class TransactionImporter: @unchecked Sendable {
         }
 
         var seenInFile = Set<String>()
-        var uniqueInFile: [(transaction: ParsedTransaction, keys: Keys)] = []
+        var occurrences: [String: Int] = [:]
+        var uniqueInFile: [(transaction: ParsedTransaction, keys: Keys, occurrence: Int)] = []
         var duplicates: [ParsedTransaction] = []
         for transaction in inRange {
-            let keys = Self.keys(for: transaction, bankName: bankName, accountLabel: accountLabel)
+            var occurrence = 1
+            var keys = Self.keys(for: transaction, bankName: bankName, accountLabel: accountLabel)
+            // Without an external id, identical rows are legitimate repeats: count them.
+            if keys.key.hasPrefix("hash:") {
+                occurrence = occurrences[keys.key, default: 0] + 1
+                occurrences[keys.key] = occurrence
+                if occurrence > 1 { keys = Self.keys(for: transaction, bankName: bankName, accountLabel: accountLabel, occurrence: occurrence) }
+            }
             if seenInFile.insert(keys.key).inserted {
-                uniqueInFile.append((transaction, keys))
+                uniqueInFile.append((transaction, keys, occurrence))
             } else {
                 duplicates.append(transaction)
             }
@@ -123,11 +131,13 @@ final class TransactionImporter: @unchecked Sendable {
         progress(.checkingDuplicates)
         let existingKeys = try await existingDedupeKeys(matching: Set(uniqueInFile.flatMap(\.keys.all)))
         var transactionsToImport: [ParsedTransaction] = []
-        for (transaction, keys) in uniqueInFile {
+        var importOccurrences: [Int] = []
+        for (transaction, keys, occurrence) in uniqueInFile {
             if keys.all.contains(where: existingKeys.contains) {
                 duplicates.append(transaction)
             } else {
                 transactionsToImport.append(transaction)
+                importOccurrences.append(occurrence)
             }
         }
 
@@ -137,6 +147,7 @@ final class TransactionImporter: @unchecked Sendable {
             sourceAccount: statement.account,
             month: month,
             transactionsToImport: transactionsToImport,
+            occurrences: importOccurrences,
             duplicatesSkipped: duplicates,
             outOfRangeSkipped: outOfRange,
             expectedNetTotal: expectedNetTotal
@@ -148,8 +159,11 @@ final class TransactionImporter: @unchecked Sendable {
     @discardableResult
     @concurrent
     func commit(_ preview: ImportPreview, batchID: UUID = UUID(), progress: @escaping Progress = { _ in }) async throws -> Int {
-        let rows = preview.transactionsToImport.map {
-            (transaction: $0, keys: Self.keys(for: $0, bankName: preview.bankName, accountLabel: preview.accountLabel))
+        // The occurrence of each row comes from the preview: recomputing it here would lose the file context.
+        let rows = preview.transactionsToImport.enumerated().map { index, transaction in
+            let occurrence = preview.occurrences.indices.contains(index) ? preview.occurrences[index] : 1
+            return (transaction: transaction,
+                    keys: Self.keys(for: transaction, bankName: preview.bankName, accountLabel: preview.accountLabel, occurrence: occurrence))
         }
         guard !rows.isEmpty else { return 0 }
         try requireStore()
@@ -236,15 +250,15 @@ final class TransactionImporter: @unchecked Sendable {
         var all: [String] { [key] + legacy }
     }
 
-    private static func keys(for transaction: ParsedTransaction, bankName: String, accountLabel: String?) -> Keys {
+    private static func keys(for transaction: ParsedTransaction, bankName: String, accountLabel: String?, occurrence: Int = 1) -> Keys {
         func make(_ description: String, _ date: Date) -> String {
             DedupeKey.make(bankName: bankName, accountLabel: accountLabel, date: date, amount: transaction.amount,
                            description: description, externalIdentifier: transaction.externalIdentifier)
         }
-        let key = make(transaction.description, transaction.date)
+        let key = DedupeKey.occurrence(make(transaction.description, transaction.date), occurrence)
         let legacy = [
-            DedupeKey.legacyLatin1Description(transaction.description).map { make($0, transaction.date) },
-            DedupeKey.legacyTwoDigitYearDate(transaction.date).map { make(transaction.description, $0) },
+            DedupeKey.legacyLatin1Description(transaction.description).map { DedupeKey.occurrence(make($0, transaction.date), occurrence) },
+            DedupeKey.legacyTwoDigitYearDate(transaction.date).map { DedupeKey.occurrence(make(transaction.description, $0), occurrence) },
         ]
         return Keys(key: key, legacy: legacy.compactMap { $0 }.filter { $0 != key })
     }
