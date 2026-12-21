@@ -30,4 +30,10 @@ final class DedupeKeyTests: XCTestCase {
         let key2 = DedupeKey.make(bankName: "Banco X", accountLabel: "2222", date: date, amount: -10.5, description: "Padaria", externalIdentifier: nil)
         XCTAssertNotEqual(key1, key2)
     }
+
+    func testOccurrenceKeepsFirstKeyAndSuffixesTheRest() {
+        XCTAssertEqual(DedupeKey.occurrence("hash:abc", 1), "hash:abc")
+        XCTAssertEqual(DedupeKey.occurrence("hash:abc", 2), "hash:abc#2")
+        XCTAssertNotEqual(DedupeKey.occurrence("hash:abc", 2), DedupeKey.occurrence("hash:abc", 3))
+    }
 }
