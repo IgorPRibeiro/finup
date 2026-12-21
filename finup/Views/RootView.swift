@@ -152,6 +152,7 @@ struct RootView: View {
     @State private var entry: EntrySheet?
     /// Kept here so the Extrato month and filter survive a tab switch.
     @State private var ledgerMonth: Date?
+    @State private var ledgerBank: String?
     @State private var ledgerFilter: LedgerView.Filter = .all
 
     enum Tab: String, CaseIterable { case home = "Início", ledger = "Extrato" }
@@ -161,7 +162,7 @@ struct RootView: View {
             Group {
                 switch tab {
                 case .home: HomeView(store: store, open: { path.append($0) }, showLedger: { tab = .ledger }, openVoice: { entry = .voice })
-                case .ledger: LedgerView(store: store, selectedMonth: $ledgerMonth, filter: $ledgerFilter)
+                case .ledger: LedgerView(store: store, selectedMonth: $ledgerMonth, filter: $ledgerFilter, bank: $ledgerBank)
                 }
             }
             .accessibilityHidden(menuOpen)
