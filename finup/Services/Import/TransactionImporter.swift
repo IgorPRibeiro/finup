@@ -197,9 +197,31 @@ final class TransactionImporter: @unchecked Sendable {
                 count += 1
             }
             try writer.save()
+            if count > 0 { try Self.markTransfers(around: rows.map(\.transaction.date), in: writer) }
             progress(.saving(1))
             return count
         }
+    }
+
+    /// Marks own-account transfers and card-bill payments among the
+    /// not-yet-marked movements near `dates` (they may pair with rows from
+    /// another statement/month). Never unmarks; a failure leaves them unmarked.
+    private static func markTransfers(around dates: [Date], in context: NSManagedObjectContext) throws {
+        guard let first = dates.min(), let last = dates.max() else { return }
+        let gap = Double(TransferMatcher.maxDayGap) * 86_400
+        let request = NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")
+        request.predicate = NSPredicate(format: "isTransfer == NO AND importBatchID != %@ AND date >= %@ AND date <= %@",
+                                        VoiceBatchConstants.batchID as NSUUID, first.addingTimeInterval(-gap) as NSDate, last.addingTimeInterval(gap) as NSDate)
+        let rows = try context.fetch(request)
+        let ids = TransferMatcher.transferIDs(rows.compactMap { row -> TransferMatcher.Candidate<NSManagedObjectID>? in
+            guard let date = row.date, let amount = row.amount?.decimalValue else { return nil }
+            return .init(id: row.objectID, date: date, amount: amount,
+                         source: (row.bankName ?? "") + "|" + (row.accountLabel ?? ""),
+                         description: row.transactionDescription ?? "")
+        })
+        guard !ids.isEmpty else { return }
+        for row in rows where ids.contains(row.objectID) { row.isTransfer = true }
+        try context.save()
     }
 
     /// Bank/account pairs already imported, for the import form.
