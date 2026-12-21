@@ -196,7 +196,7 @@ struct LedgerView: View {
 
     private var balance: some View {
         let balance = SpendingSummary.monthBalance(
-            activeBank == nil ? store.points : store.movements.filter { $0.bankName == activeBank }.map { ($0.date, $0.amount) },
+            activeBank == nil ? store.points : store.movements.filter { $0.bankName == activeBank && !$0.isTransfer }.map { ($0.date, $0.amount) },
             containing: month)
         let monthName = ImportFormat.month(month).components(separatedBy: " ").first?.lowercased() ?? ""
         return VStack(alignment: .leading, spacing: 16) {
@@ -267,7 +267,13 @@ struct LedgerView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, movement in
-                    MovementRow(movement: movement, meta: movement.source, badge: movement.isVoiceEntry ? "Voz" : "Importado")
+                    MovementRow(movement: movement, meta: movement.source, badge: movement.isTransfer ? "Transferência" : movement.isVoiceEntry ? "Voz" : "Importado")
+                        .contextMenu {
+                            Button(movement.isTransfer ? "Não é transferência" : "Marcar como transferência",
+                                   systemImage: "arrow.left.arrow.right") {
+                                store.setTransfer(movement, !movement.isTransfer)
+                            }
+                        }
                         .overlay(alignment: .top) {
                             if index > 0 { Theme.separator.frame(height: 1).padding(.leading, 52) }
                         }
