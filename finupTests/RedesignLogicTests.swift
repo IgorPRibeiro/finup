@@ -76,4 +76,17 @@ final class RedesignLogicTests: XCTestCase {
         XCTAssertEqual(SpendingCard.compact(204.4), "R$ 204")
         XCTAssertEqual(SpendingCard.compact(1874), "R$ 1,9 mil")
     }
+
+    func testManualEntryCategoriesAndBanks() {
+        XCTAssertEqual(ManualEntryView.categoryOptions(.expense).first?.name, "Alimentação")
+        XCTAssertEqual(ManualEntryView.categoryOptions(.income).map(\.name).suffix(3), ["Presente", "Reembolso", "Outros"])
+        func movement(_ bank: String, batch: UUID = UUID()) -> Movement {
+            Movement(id: NSManagedObjectID(), date: .now, amount: -1, title: "x", bankName: bank,
+                     accountLabel: nil, batchID: batch, importedAt: .now)
+        }
+        let banks = ManualEntryView.importedBanks([movement("Meu Banco"), movement("Voz", batch: VoiceBatchConstants.batchID), movement("")])
+        XCTAssertTrue(banks.contains("Meu Banco"))
+        XCTAssertFalse(banks.contains("Voz"))
+        XCTAssertFalse(banks.contains(""))
+    }
 }

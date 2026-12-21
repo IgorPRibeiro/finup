@@ -90,7 +90,10 @@ final class StatementImportFlow {
         return result.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    var bankOptions: [String] { Self.bankOptions(known: knownAccounts.map(\.bankName)) }
+    /// The user's list ("Voz" entries are not an imported bank).
+    var bankOptions: [String] {
+        BankList.shared.banks(known: knownAccounts.map(\.bankName).filter { $0 != VoiceBatchConstants.bankName })
+    }
 
     /// A bank already imported under a different spelling ("nubank" vs
     /// "Nubank"): offered, never applied silently.
@@ -144,6 +147,7 @@ final class StatementImportFlow {
         run(from: .saving(0)) { flow in
             let count = try await flow.importer.commit(preview, progress: flow.progress)
             NotificationCenter.default.post(name: .init("StatementImported"), object: nil)
+            if count > 0 { BankList.shared.imported(preview.bankName) }
             flow.phase = .done(count)
         }
     }

@@ -63,16 +63,18 @@ extension View {
     }
 }
 
-/// White capsule, the design's main call to action.
+/// White capsule, the design's main call to action; `accent` colors it
+/// (income/expense) and dims instead of greying out when disabled.
 struct PrimaryButtonStyle: ButtonStyle {
+    var accent: Color?
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(isEnabled ? .black : Theme.secondary)
+            .foregroundStyle(isEnabled || accent != nil ? .black : Theme.secondary)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(isEnabled ? .white : Theme.raised, in: .capsule)
+            .background(accent?.opacity(isEnabled ? 1 : 0.4) ?? (isEnabled ? .white : Theme.raised), in: .capsule)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.smooth(duration: 0.15), value: configuration.isPressed)
     }
@@ -204,8 +206,8 @@ struct RootView: View {
         .animation(.smooth(duration: 0.25), value: path.isEmpty)
         .sheet(item: $entry) { sheet in
             switch sheet {
-            case .income: ManualEntryView(kind: .income)
-            case .expense: ManualEntryView(kind: .expense)
+            case .income: ManualEntryView(store: store, kind: .income)
+            case .expense: ManualEntryView(store: store, kind: .expense)
             case .voice: VoiceEntryView()
             }
         }
