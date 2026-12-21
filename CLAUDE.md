@@ -19,6 +19,7 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - `finup/Views/RootView.swift` — tema "Finup — Dark", barra flutuante Início/Extrato e menu + em Liquid Glass.
 - `finup/Views/FinanceStore.swift` — leitura (só leitura) do Core Data para as telas; recarrega em `StatementImported`.
 - `finup/Views/HomeView.swift`, `LedgerView.swift`, `ImportHubView.swift` — Início, Extrato, Importar (dados reais).
+- `finup/Services/BankList.swift` + `finup/Views/MyBanksView.swift` — lista "Meus bancos" (UserDefaults `myBanks`) usada nos seletores de banco; "Editar bancos…" abre a tela.
 - `finup/Views/ManualEntryView.swift`, `DailyLimitView.swift` — receita/gasto manual e limite: só UI (sem persistência ainda).
 - `finup/Views/VoiceEntryView.swift` + `finup/Services/Voice/` — gravação (≤ 15 s), envio à finup-api, revisão editável e gravação no Core Data; URL/token no Keychain (tela "Configurar API").
 - `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo).

@@ -13,6 +13,27 @@ struct StatementAccountForm: View {
 
     private enum Field { case bank, account }
 
+    private static let otherTag = "\u{0}other"
+    private static let editTag = "\u{0}edit"
+    @State private var showsBanks = false
+    @State private var otherBank = false
+
+    /// A name outside the options (e.g. from `use(_:)`) also shows the field.
+    private var showsBankField: Bool {
+        otherBank || (!flow.bankName.isEmpty && !flow.bankOptions.contains(flow.bankName))
+    }
+
+    private var bankSelection: Binding<String> {
+        Binding {
+            showsBankField ? Self.otherTag : flow.bankName
+        } set: {
+            if $0 == Self.editTag { showsBanks = true; return }
+            otherBank = $0 == Self.otherTag
+            flow.bankName = otherBank ? "" : $0
+            if otherBank { focused = .bank }
+        }
+    }
+
     var body: some View {
         Form {
             if let suffix = flow.fileAccountSuffix {
@@ -28,14 +49,21 @@ struct StatementAccountForm: View {
             }
 
             Section {
-                LabeledContent("Banco") {
-                    TextField("Banco", text: $flow.bankName, prompt: Text("Ex.: Banco do Brasil"))
+                Picker("Banco", selection: bankSelection) {
+                    if !showsBankField && flow.bankName.isEmpty { Text("Selecione").tag("") }
+                    ForEach(flow.bankOptions, id: \.self) { Text($0).tag($0) }
+                    Text("Outro banco…").tag(Self.otherTag)
+                    Text("Editar bancos…").tag(Self.editTag)
+                }
+                .pickerStyle(.menu)
+                if showsBankField {
+                    TextField("Banco", text: $flow.bankName, prompt: Text("Nome do banco"))
                         .focused($focused, equals: .bank)
                         .submitLabel(.next)
                         .onSubmit { focused = .account }
-                }
-                if let spelling = flow.knownBankSpelling {
-                    Button("Usar “\(spelling)”, já importado") { flow.bankName = spelling }
+                    if let spelling = flow.knownBankSpelling {
+                        Button("Usar “\(spelling)”, já importado") { flow.bankName = spelling }
+                    }
                 }
                 LabeledContent("Conta") {
                     TextField("Conta ou cartão", text: $flow.accountLabel, prompt: Text("Ex.: final 1234"))
@@ -85,6 +113,7 @@ struct StatementAccountForm: View {
                 }
             }
         }
+        .sheet(isPresented: $showsBanks) { MyBanksView() }
         .safeAreaInset(edge: .bottom) {
             ImportPrimaryButton(title: "Continuar", isEnabled: flow.canContinue, action: flow.review)
                 .padding(.horizontal, 16)

@@ -77,6 +77,24 @@ final class StatementImportFlow {
         formProblem == nil && !trimmedBank.isEmpty && !trimmedAccount.isEmpty
     }
 
+    static let suggestedBanks = ["Nubank", "Itaú", "Bradesco", "Banco do Brasil", "Caixa", "Santander", "Inter", "C6"]
+
+    /// Imported banks plus suggestions. The imported spelling wins over a
+    /// suggestion that differs only by case/accents: it is part of the dedupe key.
+    static func bankOptions(known: [String]) -> [String] {
+        var result: [String] = []
+        for name in known + suggestedBanks
+        where !result.contains(where: { $0.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) {
+            result.append(name)
+        }
+        return result.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// The user's list ("Voz" entries are not an imported bank).
+    var bankOptions: [String] {
+        BankList.shared.banks(known: knownAccounts.map(\.bankName).filter { $0 != VoiceBatchConstants.bankName })
+    }
+
     /// A bank already imported under a different spelling ("nubank" vs
     /// "Nubank"): offered, never applied silently.
     var knownBankSpelling: String? {
@@ -129,6 +147,7 @@ final class StatementImportFlow {
         run(from: .saving(0)) { flow in
             let count = try await flow.importer.commit(preview, progress: flow.progress)
             NotificationCenter.default.post(name: .init("StatementImported"), object: nil)
+            if count > 0 { BankList.shared.imported(preview.bankName) }
             flow.phase = .done(count)
         }
     }
