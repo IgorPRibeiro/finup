@@ -42,10 +42,20 @@ struct MonthBalance: Equatable {
     var leftover: Decimal { income - spent }
 }
 
+/// One movement as the totals see it.
+struct SpendingPoint: Equatable {
+    let date: Date
+    let amount: Decimal
+    var isRefund = false
+
+    /// Refunds count against spending, not as income.
+    var isSpending: Bool { amount < 0 || isRefund }
+}
+
 /// Aggregates imported movements: negative amounts are spending, positive are
-/// income (salary, bonus, any credit).
+/// income (salary, bonus), except refunds, which reduce spending.
 /// Callers pass only real movements (transfers and card-bill payments are
-/// filtered out beforehand, see `FinanceStore.points`).
+/// filtered out beforehand, see `FinanceStore.points(_:)`).
 enum SpendingSummary {
     /// Statement dates are stored at UTC midnight, so bucket in UTC too.
     static let calendar: Calendar = {
@@ -55,26 +65,26 @@ enum SpendingSummary {
         return calendar
     }()
 
-    static func buckets(_ movements: [(date: Date, amount: Decimal)], period: SpendingPeriod, endingAt reference: Date) -> [SpendingBucket] {
+    static func buckets(_ movements: [SpendingPoint], period: SpendingPeriod, endingAt reference: Date) -> [SpendingBucket] {
         let component = period.component
         let last = calendar.dateInterval(of: component, for: reference)!.start
         let starts = (0..<period.bucketCount).reversed().map {
             calendar.date(byAdding: component, value: -$0, to: last)!
         }
         var totals: [Date: Decimal] = [:]
-        for movement in movements where movement.amount < 0 {
+        for movement in movements where movement.isSpending {
             let start = calendar.dateInterval(of: component, for: movement.date)!.start
             totals[start, default: 0] -= movement.amount
         }
         return starts.map { SpendingBucket(start: $0, spent: totals[$0] ?? 0) }
     }
 
-    static func monthBalance(_ movements: [(date: Date, amount: Decimal)], containing reference: Date) -> MonthBalance {
+    static func monthBalance(_ movements: [SpendingPoint], containing reference: Date) -> MonthBalance {
         let month = calendar.dateInterval(of: .month, for: reference)!
         let inMonth = movements.filter { month.contains($0.date) && $0.date < month.end }
         return MonthBalance(
-            income: inMonth.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount },
-            spent: inMonth.filter { $0.amount < 0 }.reduce(0) { $0 - $1.amount }
+            income: inMonth.filter { !$0.isSpending }.reduce(0) { $0 + $1.amount },
+            spent: inMonth.filter(\.isSpending).reduce(0) { $0 - $1.amount }
         )
     }
 }

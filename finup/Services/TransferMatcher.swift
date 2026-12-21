@@ -6,7 +6,8 @@
 import Foundation
 
 /// Finds movements that are not real income/spending: transfers between own
-/// accounts and card-bill payments. Pure, so it is testable without Core Data.
+/// accounts and card-bill payments (and tells refunds apart). Pure, so it is
+/// testable without Core Data.
 enum TransferMatcher {
     struct Candidate<ID: Hashable> {
         let id: ID
@@ -16,21 +17,31 @@ enum TransferMatcher {
         /// Bank + account; a pair needs two different sources.
         let source: String
         let description: String
+        /// The account is a credit card.
+        let isCard: Bool
     }
 
     static let maxDayGap = 2
 
-    /// Debit descriptions that mean "paid the card bill" (compared without
-    /// accents, case-insensitively).
-    static let billPaymentPatterns = ["PAGTO FATURA", "PAGAMENTO FATURA", "PAGAMENTO CARTAO", "PAG FATURA"]
+    // All patterns are matched against `normalized(_:)` text (no DE/DA/DO).
+
+    /// Account debit that means "paid the card bill".
+    static let billPaymentPatterns = ["PAGTO FATURA", "PGTO FATURA", "PAGAMENTO FATURA", "PAG FATURA",
+                                      "PAGTO CARTAO", "PGTO CARTAO", "PAGAMENTO CARTAO", "PAG CARTAO", "FATURA CARTAO"]
+    /// Card credit that means "the bill was paid" (besides the ones above).
+    static let cardPaymentPatterns = ["PAGAMENTO RECEBIDO", "PAGAMENTO EFETUADO", "PAGTO", "PGTO"]
+    static let refundPatterns = ["ESTORNO", "REEMBOLSO", "DEVOLUCAO"]
 
     /// ids to mark as transfer. Pairs (same absolute value, opposite signs,
     /// different sources, <= 2 days apart; one pair per movement) come first;
-    /// a lone bill-payment debit is then marked even without a counterpart.
+    /// a lone bill-payment debit (account) or payment credit (card) is then
+    /// marked even without a counterpart. Card purchases and refunds never match.
     /// ponytail: greedy nearest-date matching; ambiguous triples may pair the
     /// "wrong" two, fixable by the manual toggle.
     static func transferIDs<ID: Hashable>(_ candidates: [Candidate<ID>]) -> Set<ID> {
-        let sorted = candidates.sorted { $0.date < $1.date }
+        let sorted = candidates
+            .filter { !($0.isCard && $0.amount < 0) && !isRefund(amount: $0.amount, description: $0.description, isCard: $0.isCard) }
+            .sorted { $0.date < $1.date }
         var marked = Set<ID>()
         for (i, a) in sorted.enumerated() where !marked.contains(a.id) {
             let match = sorted[(i + 1)...].first { b in
@@ -39,12 +50,37 @@ enum TransferMatcher {
             }
             if let match { marked.insert(a.id); marked.insert(match.id) }
         }
-        for c in candidates where c.amount < 0 && isBillPayment(c.description) { marked.insert(c.id) }
+        for c in sorted where c.isCard ? c.amount > 0 && isCardPayment(c.description) : c.amount < 0 && isBillPayment(c.description) {
+            marked.insert(c.id)
+        }
         return marked
     }
 
     static func isBillPayment(_ description: String) -> Bool {
-        let text = description.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).uppercased()
-        return billPaymentPatterns.contains { text.contains($0) }
+        let text = normalized(description)
+        return !text.contains("CARTAO DEBITO") && billPaymentPatterns.contains { text.contains($0) }
+    }
+
+    /// Money coming back: reduces spending instead of counting as income. On a
+    /// card every credit that is not a bill payment is one.
+    static func isRefund(amount: Decimal, description: String, isCard: Bool) -> Bool {
+        guard amount > 0 else { return false }
+        let text = normalized(description)
+        return refundPatterns.contains { text.contains($0) } || (isCard && !isCardPayment(description))
+    }
+
+    /// "Estorno pagamento ..." is a refund, not a payment.
+    private static func isCardPayment(_ description: String) -> Bool {
+        let text = normalized(description)
+        guard !refundPatterns.contains(where: { text.contains($0) }) else { return false }
+        return isBillPayment(description) || cardPaymentPatterns.contains { text.contains($0) }
+    }
+
+    /// No accents, uppercase, punctuation as single spaces, without DE/DA/DO.
+    private static func normalized(_ description: String) -> String {
+        description.folding(options: .diacriticInsensitive, locale: nil).uppercased()
+            .split { !$0.isLetter && !$0.isNumber }
+            .filter { !["DE", "DA", "DO"].contains($0) }
+            .joined(separator: " ")
     }
 }

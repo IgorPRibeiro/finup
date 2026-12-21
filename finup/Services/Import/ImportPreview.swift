@@ -45,6 +45,9 @@ struct ImportPreview: Sendable {
     /// bank app), used to check the import against the source of truth.
     let expectedNetTotal: Decimal?
 
+    /// The account is a credit card.
+    var isCard = false
+
     /// `nil` when there is nothing to compare against; `0` means the import
     /// matches the statement exactly.
     var discrepancy: Decimal? {

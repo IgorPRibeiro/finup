@@ -21,6 +21,7 @@ enum ImportStage: Equatable, Sendable {
 struct KnownAccount: Hashable, Sendable {
     let bankName: String
     let accountLabel: String?
+    var isCard = false
 }
 
 /// Imports a bank statement for a single month into the local Core Data
@@ -51,6 +52,7 @@ final class TransactionImporter: @unchecked Sendable {
         accountLabel: String?,
         month: DateInterval? = nil,
         expectedNetTotal: Decimal? = nil,
+        isCard: Bool? = nil,
         progress: @escaping Progress = { _ in }
     ) async throws -> ImportPreview {
         guard let kind = StatementFileKind.detect(fromFileExtension: fileURL.pathExtension) else {
@@ -59,7 +61,7 @@ final class TransactionImporter: @unchecked Sendable {
         progress(.reading)
         let data = try await Self.read(fileURL)
         return try await preview(data: data, parser: kind.makeParser(), bankName: bankName, accountLabel: accountLabel,
-                                 month: month, expectedNetTotal: expectedNetTotal, progress: progress)
+                                 month: month, expectedNetTotal: expectedNetTotal, isCard: isCard, progress: progress)
     }
 
     /// - Parameters:
@@ -74,6 +76,7 @@ final class TransactionImporter: @unchecked Sendable {
     ///     (statements are expected to already cover a single month).
     ///   - expectedNetTotal: optional total taken from the original
     ///     statement, used to check the import against the source.
+    ///   - isCard: credit card account; `nil` takes what the file says.
     @concurrent
     func preview(
         data: Data,
@@ -82,6 +85,7 @@ final class TransactionImporter: @unchecked Sendable {
         accountLabel: String?,
         month: DateInterval? = nil,
         expectedNetTotal: Decimal? = nil,
+        isCard: Bool? = nil,
         progress: @escaping Progress = { _ in }
     ) async throws -> ImportPreview {
         try requireStore()
@@ -150,7 +154,8 @@ final class TransactionImporter: @unchecked Sendable {
             occurrences: importOccurrences,
             duplicatesSkipped: duplicates,
             outOfRangeSkipped: outOfRange,
-            expectedNetTotal: expectedNetTotal
+            expectedNetTotal: expectedNetTotal,
+            isCard: isCard ?? statement.account?.isCard ?? false
         )
     }
 
@@ -196,32 +201,38 @@ final class TransactionImporter: @unchecked Sendable {
                 entity.createdAt = Date()
                 count += 1
             }
+            // Before the only save, so the import stays atomic.
+            if count > 0 { try Self.reclassify(after: preview, in: writer) }
             try writer.save()
-            if count > 0 { try Self.markTransfers(around: rows.map(\.transaction.date), in: writer) }
             progress(.saving(1))
             return count
         }
     }
 
-    /// Marks own-account transfers and card-bill payments among the
-    /// not-yet-marked movements near `dates` (they may pair with rows from
-    /// another statement/month). Never unmarks; a failure leaves them unmarked.
-    private static func markTransfers(around dates: [Date], in context: NSManagedObjectContext) throws {
-        guard let first = dates.min(), let last = dates.max() else { return }
-        let gap = Double(TransferMatcher.maxDayGap) * 86_400
+    /// Applies the card flag to the whole account and recomputes transfers and
+    /// card-bill payments from scratch (an earlier mark may stop making sense
+    /// once the other side is imported). Manual choices are left alone.
+    /// ponytail: scans the whole store on every import; if it gets slow,
+    /// limit it to a date window around the imported rows.
+    private static func reclassify(after preview: ImportPreview, in context: NSManagedObjectContext) throws {
         let request = NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")
-        request.predicate = NSPredicate(format: "isTransfer == NO AND importBatchID != %@ AND date >= %@ AND date <= %@",
-                                        VoiceBatchConstants.batchID as NSUUID, first.addingTimeInterval(-gap) as NSDate, last.addingTimeInterval(gap) as NSDate)
+        // `!=` alone would drop rows without a batch id.
+        request.predicate = NSPredicate(format: "importBatchID == nil OR importBatchID != %@", VoiceBatchConstants.batchID as NSUUID)
+        request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: true), NSSortDescriptor(key: "createdAt", ascending: true)]
         let rows = try context.fetch(request)
-        let ids = TransferMatcher.transferIDs(rows.compactMap { row -> TransferMatcher.Candidate<NSManagedObjectID>? in
+        for row in rows where row.bankName == preview.bankName && row.accountLabel == preview.accountLabel && row.isCard != preview.isCard {
+            row.isCard = preview.isCard
+        }
+        let automatic = rows.filter { !$0.transferSetByUser }
+        let ids = TransferMatcher.transferIDs(automatic.compactMap { row -> TransferMatcher.Candidate<NSManagedObjectID>? in
             guard let date = row.date, let amount = row.amount?.decimalValue else { return nil }
             return .init(id: row.objectID, date: date, amount: amount,
                          source: (row.bankName ?? "") + "|" + (row.accountLabel ?? ""),
-                         description: row.transactionDescription ?? "")
+                         description: row.transactionDescription ?? "", isCard: row.isCard)
         })
-        guard !ids.isEmpty else { return }
-        for row in rows where ids.contains(row.objectID) { row.isTransfer = true }
-        try context.save()
+        for row in automatic where row.isTransfer != ids.contains(row.objectID) {
+            row.isTransfer = ids.contains(row.objectID)
+        }
     }
 
     /// Bank/account pairs already imported, for the import form.
@@ -230,11 +241,20 @@ final class TransactionImporter: @unchecked Sendable {
         return try await context.perform {
             let request = NSFetchRequest<NSDictionary>(entityName: "ImportedTransaction")
             request.resultType = .dictionaryResultType
-            request.propertiesToFetch = ["bankName", "accountLabel"]
+            request.propertiesToFetch = ["bankName", "accountLabel", "isCard"]
             request.returnsDistinctResults = true
-            return try context.fetch(request).compactMap { row in
-                (row["bankName"] as? String).map { KnownAccount(bankName: $0, accountLabel: row["accountLabel"] as? String) }
+            var accounts: [KnownAccount] = []
+            for row in try context.fetch(request) {
+                guard let bank = row["bankName"] as? String else { continue }
+                let label = row["accountLabel"] as? String
+                let isCard = row["isCard"] as? Bool ?? false
+                if let index = accounts.firstIndex(where: { $0.bankName == bank && $0.accountLabel == label }) {
+                    accounts[index].isCard = accounts[index].isCard || isCard
+                } else {
+                    accounts.append(KnownAccount(bankName: bank, accountLabel: label, isCard: isCard))
+                }
             }
+            return accounts
         }
     }
 

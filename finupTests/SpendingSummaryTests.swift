@@ -6,15 +6,15 @@ final class SpendingSummaryTests: XCTestCase {
         SpendingSummary.calendar.date(from: DateComponents(year: y, month: m, day: d))!
     }
 
-    private lazy var movements: [(date: Date, amount: Decimal)] = [
-        (date(2026, 10, 30), -100),   // previous month
-        (date(2026, 11, 5), 5000),    // salary
-        (date(2026, 11, 20), 750),    // bonus
-        (date(2026, 11, 10), -1800),
-        (date(2026, 11, 13), -40),
-        (date(2026, 11, 14), -25.5),
-        (date(2026, 11, 14), -4.5),
-        (date(2026, 12, 1), -999),    // next month
+    private lazy var movements: [SpendingPoint] = [
+        .init(date: date(2026, 10, 30), amount: -100),   // previous month
+        .init(date: date(2026, 11, 5), amount: 5000),    // salary
+        .init(date: date(2026, 11, 20), amount: 750),    // bonus
+        .init(date: date(2026, 11, 10), amount: -1800),
+        .init(date: date(2026, 11, 13), amount: -40),
+        .init(date: date(2026, 11, 14), amount: -25.5),
+        .init(date: date(2026, 11, 14), amount: -4.5),
+        .init(date: date(2026, 12, 1), amount: -999),    // next month
     ]
 
     func testMonthBalanceIsIncomeMinusSpendingWithinTheMonth() {
@@ -47,31 +47,46 @@ final class SpendingSummaryTests: XCTestCase {
     }
 
     func testOverspendingYieldsNegativeLeftover() {
-        let balance = SpendingSummary.monthBalance([(date(2026, 11, 2), 100), (date(2026, 11, 3), -250)], containing: date(2026, 11, 1))
+        let balance = SpendingSummary.monthBalance([.init(date: date(2026, 11, 2), amount: 100), .init(date: date(2026, 11, 3), amount: -250)], containing: date(2026, 11, 1))
         XCTAssertEqual(balance.leftover, -150)
     }
 
     // MARK: - Casos de borda (#15), com o importador real
 
     @MainActor
-    private func imported(_ csv: String, year: Int, month: Int) async throws -> [(date: Date, amount: Decimal)] {
+    private func imported(_ csv: String, year: Int, month: Int, isCard: Bool = false) async throws -> [SpendingPoint] {
         let importer = TransactionImporter(container: PersistenceController(inMemory: true).container)
         let preview = try await importer.preview(data: Data(csv.utf8), parser: CSVStatementParser(), bankName: "B", accountLabel: nil,
                                              month: DateInterval.month(year: year, month: month))
-        return preview.transactionsToImport.map { ($0.date, $0.amount) }
+        return preview.transactionsToImport.map {
+            SpendingPoint(date: $0.date, amount: $0.amount,
+                          isRefund: TransferMatcher.isRefund(amount: $0.amount, description: $0.description, isCard: isCard))
+        }
     }
 
-    /// Comportamento ATUAL: estorno (valor positivo) vira income; NAO reduz `spent`.
     @MainActor
-    func testRefundCurrentlyCountsAsIncomeAndDoesNotReduceSpent() async throws {
+    func testRefundReducesSpendingInsteadOfCountingAsIncome() async throws {
         let rows = try await imported("""
             Data;Descrição;Valor
             05/11/2026;Loja;-100,00
             06/11/2026;Estorno Loja;100,00
             """, year: 2026, month: 11)
         let balance = SpendingSummary.monthBalance(rows, containing: date(2026, 11, 1))
-        XCTAssertEqual(balance.spent, 100)
-        XCTAssertEqual(balance.income, 100)
+        XCTAssertEqual(balance.spent, 0)
+        XCTAssertEqual(balance.income, 0)
+        XCTAssertEqual(SpendingSummary.buckets(rows, period: .month, endingAt: date(2026, 11, 6)).last?.spent, 0)
+    }
+
+    @MainActor
+    func testCardCreditWithoutTheWordIsARefundToo() async throws {
+        let rows = try await imported("""
+            Data;Descrição;Valor
+            05/11/2026;Loja;-100,00
+            06/11/2026;Loja;30,00
+            """, year: 2026, month: 11, isCard: true)
+        let balance = SpendingSummary.monthBalance(rows, containing: date(2026, 11, 1))
+        XCTAssertEqual(balance.spent, 70)
+        XCTAssertEqual(balance.income, 0)
     }
 
     @MainActor
