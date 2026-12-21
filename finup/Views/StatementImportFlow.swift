@@ -23,8 +23,8 @@ final class StatementImportFlow {
     }
 
     private(set) var phase: Phase
-    var bankName = ""
-    var accountLabel = ""
+    var bankName = "" { didSet { markKnownCard() } }
+    var accountLabel = "" { didSet { markKnownCard() } }
     var isCard = false
     private(set) var knownAccounts: [KnownAccount] = []
     /// Account declared by the OFX file (CSV has none).
@@ -120,6 +120,12 @@ final class StatementImportFlow {
 
     func isSelected(_ account: KnownAccount) -> Bool {
         account.bankName == trimmedBank && (account.accountLabel ?? "") == trimmedAccount
+    }
+
+    /// Typing a known card must not silently clear the flag of the whole
+    /// account on import; the toggle can still be turned off afterwards.
+    private func markKnownCard() {
+        if knownAccounts.contains(where: { $0.isCard && isSelected($0) }) { isCard = true }
     }
 
     /// The account typed does not mention the file's account number.
