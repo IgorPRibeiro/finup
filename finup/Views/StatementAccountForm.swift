@@ -14,6 +14,8 @@ struct StatementAccountForm: View {
     private enum Field { case bank, account }
 
     private static let otherTag = "\u{0}other"
+    private static let editTag = "\u{0}edit"
+    @State private var showsBanks = false
     @State private var otherBank = false
 
     /// A name outside the options (e.g. from `use(_:)`) also shows the field.
@@ -25,6 +27,7 @@ struct StatementAccountForm: View {
         Binding {
             showsBankField ? Self.otherTag : flow.bankName
         } set: {
+            if $0 == Self.editTag { showsBanks = true; return }
             otherBank = $0 == Self.otherTag
             flow.bankName = otherBank ? "" : $0
             if otherBank { focused = .bank }
@@ -50,6 +53,7 @@ struct StatementAccountForm: View {
                     if !showsBankField && flow.bankName.isEmpty { Text("Selecione").tag("") }
                     ForEach(flow.bankOptions, id: \.self) { Text($0).tag($0) }
                     Text("Outro banco…").tag(Self.otherTag)
+                    Text("Editar bancos…").tag(Self.editTag)
                 }
                 .pickerStyle(.menu)
                 if showsBankField {
@@ -109,6 +113,7 @@ struct StatementAccountForm: View {
                 }
             }
         }
+        .sheet(isPresented: $showsBanks) { MyBanksView() }
         .safeAreaInset(edge: .bottom) {
             ImportPrimaryButton(title: "Continuar", isEnabled: flow.canContinue, action: flow.review)
                 .padding(.horizontal, 16)
