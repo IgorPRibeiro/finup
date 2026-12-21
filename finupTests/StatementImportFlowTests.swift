@@ -31,4 +31,15 @@ final class StatementImportFlowTests: XCTestCase {
         XCTAssertEqual(flow.accountMismatch(in: preview("Conta 0001")), "5432")
         XCTAssertNil(flow.accountMismatch(in: preview("final 5432")))
     }
+
+    func testBankOptionsKeepImportedSpellingDedupeAndSort() {
+        let options = StatementImportFlow.bankOptions(known: ["nubank", "Meu Banco", "ITAU"])
+        XCTAssertTrue(options.contains("nubank"))
+        XCTAssertFalse(options.contains("Nubank"))
+        XCTAssertTrue(options.contains("ITAU"))
+        XCTAssertFalse(options.contains("Itaú"))
+        XCTAssertTrue(options.contains("Meu Banco"))
+        XCTAssertEqual(options.count, StatementImportFlow.suggestedBanks.count + 1)
+        XCTAssertEqual(options, options.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+    }
 }
