@@ -19,8 +19,16 @@ export function Import({ data, onImported }: Props) {
   return <Importer data={data} onImported={onImported} />
 }
 
-// Chave que sobrevive à troca de banco, para não perder as categorias revisadas.
-const rowKey = (t: Transaction) => `${t.date}|${t.cents}|${t.name}`
+// Chaves que sobrevivem a um novo planejamento (os ids mudam), para não perder as
+// categorias revisadas; lançamentos idênticos contam pela ordem.
+function rowKeys(rows: Transaction[]): string[] {
+  const seen = new Map<string, number>()
+  return rows.map((t) => {
+    const key = `${t.date}|${t.cents}|${t.name}`
+    seen.set(key, (seen.get(key) ?? 0) + 1)
+    return `${key}|${seen.get(key)}`
+  })
+}
 
 function Importer({ data, onImported }: Props) {
   const [picked, setPicked] = useState('')
@@ -28,17 +36,24 @@ function Importer({ data, onImported }: Props) {
   const [plan, setPlan] = useState<Plan | null>(null)
   const [categories, setCategories] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
+  const [sending, setSending] = useState(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => void (mounted.current = false)
+  }, [])
   const input = useRef<HTMLInputElement>(null)
   const bank = data.banks.find((b) => b.id === picked) ?? data.banks.find((b) => b.main) ?? data.banks[0]!
   const today = todayISO()
 
   // Trocar de banco muda as chaves de repetido; mudança nos dados também.
   useEffect(() => {
-    if (!statement) return
+    // Durante o envio os dados já incluem as linhas: a revisão fica como estava.
+    if (!statement || sending) return
     let current = true
     void planImport(data, bank.id, statement.transactions).then((result) => current && setPlan({ ...result, bankId: bank.id }))
     return () => void (current = false)
-  }, [statement, bank.id, data])
+  }, [statement, bank.id, data, sending])
 
   function discard() {
     setStatement(null)
@@ -63,17 +78,23 @@ function Importer({ data, onImported }: Props) {
   }
 
   const ready = plan && plan.bankId === bank.id ? plan : null
-  const rows = ready?.rows.map((row) => ({ ...row, categoryId: categories[rowKey(row)] ?? row.categoryId })) ?? []
+  const keys = rowKeys(ready?.rows ?? [])
+  const rows = ready?.rows.map((row, i) => ({ ...row, categoryId: categories[keys[i]!] ?? row.categoryId })) ?? []
   const isCard = cardBankIds(data).has(bank.id)
 
-  function confirm() {
+  // Só sai da tela depois de gravar; falhando, a revisão fica.
+  async function confirm() {
+    let changes
     try {
-      const changes = importChanges(data, rows)
-      void store.commit(changes, plural(rows.length, 'lançamento importado', 'lançamentos importados'))
-      onImported(rows.map((r) => r.date).sort().at(-1)!.slice(0, 7), bank.id)
+      changes = importChanges(data, rows)
     } catch (failure) {
-      explain(failure)
+      return explain(failure)
     }
+    setSending(true)
+    const saved = await store.commit(changes, plural(rows.length, 'lançamento importado', 'lançamentos importados'))
+    if (!mounted.current) return
+    setSending(false)
+    if (saved) onImported(rows.map((r) => r.date).sort().at(-1)!.slice(0, 7), bank.id)
   }
 
   return (
@@ -83,7 +104,7 @@ function Importer({ data, onImported }: Props) {
           <span id="t-banco">Para qual banco vai o extrato</span>
           <div className="chips" role="group" aria-labelledby="t-banco">
             {data.banks.map((b) => (
-              <Chip key={b.id} pressed={b.id === bank.id} onClick={() => setPicked(b.id)}>{b.name}</Chip>
+              <Chip key={b.id} pressed={b.id === bank.id} disabled={sending} onClick={() => setPicked(b.id)}>{b.name}</Chip>
             ))}
           </div>
         </div>
@@ -91,7 +112,7 @@ function Importer({ data, onImported }: Props) {
           <Icon d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5" size={32} width={1.8} />
           <span className="drop-title">Escolher arquivo OFX ou CSV</span>
           <span className="row-sub">No CSV, use colunas de data, descrição e valor</span>
-          <input ref={input} type="file" accept=".ofx,.qfx,.csv" onChange={read} />
+          <input ref={input} type="file" accept=".ofx,.qfx,.csv" disabled={sending} onChange={read} />
         </label>
         {error && <p className="form-error" role="alert">{error}</p>}
       </section>
@@ -109,9 +130,9 @@ function Importer({ data, onImported }: Props) {
             <p className="warning">O arquivo parece ser de cartão de crédito, mas {bank.name} não está cadastrado como cartão.</p>
           )}
           <ul className="review">
-            {rows.map((row) => {
+            {rows.map((row, i) => {
               const expense = row.cents < 0 || isRefund(row.cents, row.name, isCard)
-              const key = rowKey(row)
+              const key = keys[i]!
               return (
                 <li key={row.id}>
                   <span className="row-text">
@@ -131,9 +152,11 @@ function Importer({ data, onImported }: Props) {
             })}
           </ul>
           <div className="dialog-actions">
-            <button type="button" className="secondary" onClick={() => { discard(); input.current?.focus() }}>Descartar</button>
+            <button type="button" className="secondary" disabled={sending} onClick={() => { discard(); input.current?.focus() }}>Descartar</button>
             {rows.length > 0 && (
-              <button type="button" className="primary" onClick={confirm}>Importar {plural(rows.length, 'lançamento', 'lançamentos')}</button>
+              <button type="button" className="primary" disabled={sending} onClick={confirm}>
+                {sending ? 'Importando…' : `Importar ${plural(rows.length, 'lançamento', 'lançamentos')}`}
+              </button>
             )}
           </div>
         </section>

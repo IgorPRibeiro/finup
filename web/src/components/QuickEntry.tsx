@@ -17,7 +17,9 @@ export function QuickEntry({ data }: { data: State }) {
     if ('ambiguous' in entry) return store.notify('Não sei qual número é o valor. Escreva com R$, como “R$ 15”.')
     const bank = data.banks.find((b) => b.main)
     if (!bank) return setAddingBank(true) // o texto fica para depois do cadastro
-    void store.commit(
+    const typed = text
+    setText('')
+    const saving = store.commit(
       {
         put: {
           transactions: [{ ...entry, id: crypto.randomUUID(), date: todayISO(), bankId: bank.id, source: 'Manual', isTransfer: false, transferSetByUser: false, dedupeKey: null }],
@@ -25,7 +27,8 @@ export function QuickEntry({ data }: { data: State }) {
       },
       `${entry.cents < 0 ? 'Gasto' : 'Receita'} de ${money(Math.abs(entry.cents))} em ${data.categories.find((c) => c.id === entry.categoryId)?.name}`,
     )
-    setText('')
+    // Sem gravar, o texto volta ao campo, a não ser que já haja outro sendo digitado.
+    void saving.then((saved) => saved || setText((current) => current || typed))
   }
 
   return (
