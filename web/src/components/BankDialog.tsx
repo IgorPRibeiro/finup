@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { bankChanges } from '../lib/changes.ts'
 import { amountText, plural } from '../lib/format.ts'
 import { parseCents } from '../lib/quickEntry.ts'
 import type { Bank, BankType, State } from '../lib/types.ts'
@@ -25,7 +26,9 @@ export function BankDialog({ data, bank, onClose }: { data: State; bank?: Bank; 
     const initialCents = typed ? parseCents(typed) : 0
     if (initialCents === null) return { message: 'Informe um valor como 1.234,56.', field: 'initial' }
     const saved: Bank = { id: bank?.id ?? crypto.randomUUID(), name, type, color, initialCents, main: bank?.main ?? !data.banks.length }
-    void store.commit({ put: { banks: [saved] } }, bank ? `${name}: alterações salvas` : `${name} adicionado`)
+    const changes = bankChanges(data, saved)
+    if (!changes) return { message: 'Mudar o tipo altera lançamentos demais para uma gravação só.' }
+    void store.commit(changes, bank ? `${name}: alterações salvas` : `${name} adicionado`)
   }
 
   function remove(): FormError | void {
