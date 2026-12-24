@@ -12,3 +12,19 @@ export const initials = (name: string): string => {
 }
 
 export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+
+/** O dia civil local do navegador, YYYY-MM-DD. */
+export const todayISO = (): string => new Intl.DateTimeFormat('en-CA').format(new Date())
+
+export const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
+
+/** "Hoje, 14 nov" ou "sáb, 14 nov"; datas de outro ano levam o ano. */
+export function dayLabel(date: string, today: string): string {
+  const [year, month, day] = date.split('-').map(Number) as [number, number, number]
+  const short = `${day} ${MONTHS[month - 1]!.slice(0, 3)}${date.slice(0, 4) === today.slice(0, 4) ? '' : ` ${year}`}`
+  return `${date === today ? 'Hoje' : WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]}, ${short}`
+}
+
+/** Com "+" ou "−" na frente. */
+export const signedMoney = (cents: number): string => (cents < 0 ? money(cents) : `+${money(cents)}`)

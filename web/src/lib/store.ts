@@ -88,6 +88,7 @@ export function createStore(api: Api) {
     commit,
     undo: () => (snapshot.toast?.undo ? commit(snapshot.toast.undo) : queue),
     closeToast: () => set({ toast: null }),
+    notify: (text: string) => set({ toast: { text } }),
     /** Erros de credencial sobem para a tela Entrar. */
     async signIn(email: string, password: string) {
       await api.signIn(email, password)
