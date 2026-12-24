@@ -25,7 +25,7 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - `finup/Views/VoiceEntryView.swift` + `finup/Services/Voice/` — gravação (≤ 15 s), envio à finup-api, revisão editável e gravação no Core Data; URL/token no Keychain (tela "Configurar API").
 - `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo); estorno abate o gasto.
 - `finup/Services/TransferMatcher.swift` — regras de transferência própria, pagamento de fatura e estorno (no cartão, todo crédito que não é pagamento). Recalculadas a cada importação, exceto o que foi marcado à mão (`transferSetByUser`).
-- `api/` — finup-api (Node 26, sem deps): transcrição por voz via OpenRouter; `npm test` em `api/`. Deploy: `.github/workflows/api.yml` → VM OCI (Docker Compose atrás do nginx do host, `api/nginx.conf`). Segredos só no `api/.env` da VM.
+- `api/` — finup-api (Node 26, sem deps): transcrição por voz via OpenRouter e dados do Finup Web em SQLite (`src/db.js`, `src/auth.js`; conta criada com `src/create-user.js`); `npm test` em `api/`. Deploy: `.github/workflows/api.yml` → VM OCI (Docker Compose atrás do nginx do host, `api/nginx.conf`). Segredos só no `api/.env` da VM.
 - `web/` — Finup Web (Vite + React + TypeScript); decisões e contrato da API em `PLANO.md` (Marco 3). Design em `~/Documents/projects/.maestri/shared/design-web/` (não versionado).
 - `finupTests/` — XCTests (parsers, dedupe, importer, SQLite reaberto, limite mensal).
 
