@@ -65,6 +65,7 @@ test('commit informa se gravou', async () => {
   await store.start()
   assert.equal(await store.commit({ put: { transactions: [tx('t3')] } }), true)
   api.send = offline
+  api.load = async () => { throw new TypeError('offline') }
   assert.equal(await store.commit({ put: { transactions: [tx('t4')] } }), false)
   assert.deepEqual(ids(store), ['t1', 't2', 't3'])
 })
