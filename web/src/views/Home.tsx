@@ -67,7 +67,7 @@ function LimitCard({ limit, spent }: { limit: number; spent: number }) {
         <>
           <div className="limit-left">
             <span>{spent > limit ? 'Passou do limite hoje' : 'Ainda pode gastar hoje'}</span>
-            <strong className="tabular">{money(limit - spent)}</strong>
+            <strong className="tabular">{money(Math.abs(limit - spent))}</strong>
           </div>
           <LimitBar limit={limit} spent={spent} />
         </>
