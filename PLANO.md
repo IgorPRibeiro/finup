@@ -93,6 +93,7 @@ Resultado esperado: entrar no navegador, importar um extrato, organizar por banc
 ### Decisões
 
 - **Dados no servidor:** a `finup-api` passa a guardar os dados da web em SQLite (`node:sqlite`, sem dependências), num volume Docker. O lançamento por voz do iOS continua igual (Bearer, sem gravar nada).
+- **Backup:** o próprio processo copia o banco (`VACUUM INTO`) para `/data/backups` ao subir, antes de abrir o banco, e a cada 24 h; uma cópia por dia e por versão do schema, 14 guardadas, só o dono lê, sem as sessões (depois de restaurar é preciso entrar de novo). Restauração por comando (`api/src/backup.js`), com a API parada. As cópias ficam no mesmo volume: não protegem contra perda da VM.
 - **Uma conta só:** app pessoal. A conta é criada por comando na VM; "Criar conta" e "Esqueci a senha" do design não entram (trocar a senha = rodar o comando de novo).
 - **Sem "Conectar banco":** o design prevê conexão automática por um provedor, o que contraria a regra de não usar intermediário. Entram o cadastro manual e a importação OFX/CSV. O aviso "parou de atualizar" também fica fora.
 - **Stack:** `web/` com Vite, React e TypeScript. Sem biblioteca de UI, gráfico, rota ou estado: o design já traz SVG e CSS próprios. Lógica pura em `web/src/lib/`, testada com `node --test`.
