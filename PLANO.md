@@ -96,7 +96,7 @@ Resultado esperado: entrar no navegador, importar um extrato, organizar por banc
 - **Uma conta só:** app pessoal. A conta é criada por comando na VM; "Criar conta" e "Esqueci a senha" do design não entram (trocar a senha = rodar o comando de novo).
 - **Sem "Conectar banco":** o design prevê conexão automática por um provedor, o que contraria a regra de não usar intermediário. Entram o cadastro manual e a importação OFX/CSV. O aviso "parou de atualizar" também fica fora.
 - **Stack:** `web/` com Vite, React e TypeScript. Sem biblioteca de UI, gráfico, rota ou estado: o design já traz SVG e CSS próprios. Lógica pura em `web/src/lib/`, testada com `node --test`.
-- **Site na Vercel, dados na VM:** a Vercel publica `web/` a cada push na `master` (nas outras branches, uma prévia) e encaminha `/v1` para a API (`web/vercel.json`). Para o navegador é a mesma origem: sem CORS e com o cookie `__Host-`. Em desenvolvimento, o proxy do Vite faz o mesmo. Os testes rodam no build da Vercel, então código quebrado não é publicado. As prévias usam a mesma API, com os dados de verdade.
+- **Site na Vercel, dados na VM:** a Vercel publica `web/` a cada push na `master` (nas outras branches, uma prévia) e encaminha `/v1` para a API (`web/vercel.json`). Para o navegador é a mesma origem: sem CORS e com o cookie `__Host-`. A API é pública, então a Vercel acrescenta em toda chamada a `/v1` o cabeçalho secreto `X-Origin-Secret` (variável `ORIGIN_SECRET`, só em Production, e o mesmo valor no `api/.env` da VM). Em desenvolvimento, o proxy do Vite faz o mesmo. Os testes rodam no build da Vercel, então código quebrado não é publicado. As prévias não têm o segredo e não chegam aos dados.
 - **Fora do marco:** sincronizar com o app iOS. Até lá, web e iPhone têm dados separados.
 
 ### Contrato da API
@@ -135,10 +135,11 @@ type Changes = {
 
 ### Sessão
 
+- Rotas da web (sessão, dados e voz por cookie) só respondem com o `X-Origin-Secret` certo, comparado em tempo constante; sem ele, 403 `forbidden`. Segredo ausente ou com menos de 32 caracteres na API fecha essas rotas sem derrubar o processo. A voz do iOS (Bearer) e `/health` não dependem dele. `INSECURE_COOKIES=1` dispensa o segredo.
 - Senha com `scrypt` (`node:crypto`). Token aleatório de 32 bytes no cookie, só o hash no banco, validade de 30 dias.
 - Cookie `__Host-finup`: `HttpOnly; Secure; SameSite=Strict; Path=/`. Só com `INSECURE_COOKIES=1` (desenvolvimento) vira `finup`, sem `Secure`, porque o WebKit recusa `Secure` em `http://localhost`.
 - `SameSite` não basta em `*.sslip.io` (subdomínios de terceiros podem contar como o mesmo site). Por isso toda escrita exige `Content-Type: application/json` e recusa `Sec-Fetch-Site` diferente de `same-origin`.
-- Limite de tentativas de login em 15 minutos: 5 por IP e 50 no total, em memória. Senha de 12 a 200 caracteres.
+- Limite de tentativas de login em 15 minutos: 5 por visitante (`x-real-ip`, que a Vercel envia) e 50 no total, em memória. Senha de 12 a 200 caracteres.
 
 ### Fases
 
