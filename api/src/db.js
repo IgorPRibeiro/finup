@@ -3,7 +3,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
+export const DB_PATH = process.env.DB_PATH || fileURLToPath(new URL('../data/finup.db', import.meta.url))
 export const MAX_TRANSACTIONS = 5000
 
 export class InvalidChange extends Error {}
@@ -56,6 +58,8 @@ const SCHEMA = `
   CREATE INDEX transactionsBank ON transactions (bankId);
   CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), dailyLimitCents INTEGER NOT NULL, monthBudgetCents INTEGER NOT NULL);
   INSERT INTO settings VALUES (1, 0, 0);
+  CREATE TABLE account (id INTEGER PRIMARY KEY CHECK (id = 1), email TEXT NOT NULL, passwordHash TEXT NOT NULL);
+  CREATE TABLE sessions (tokenHash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL);
 `
 
 function transaction(db, work) {
