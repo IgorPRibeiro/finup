@@ -23,6 +23,8 @@ button:hover { filter: brightness(1.14); }
 button:active { transform: scale(0.98); }
 :is(button, a, input, [tabindex]):focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 :is(h1, h2, main):focus { outline: none; }
+/* O botão do calendário fica dentro do campo e não ganha anel próprio. */
+input[type='date']:focus-within { outline: 3px solid #fff; outline-offset: 2px; }
 input::placeholder { color: #b8b8bf; opacity: 1; }
 .ellipsis { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tabular { font-variant-numeric: tabular-nums; }
@@ -202,6 +204,9 @@ input::placeholder { color: #b8b8bf; opacity: 1; }
 }
 @media (forced-colors: active) {
   .glass::before { border: 1px solid CanvasText; }
+  .primary, .mic, .brand-mark { border: 1px solid ButtonText; }
+  /* Cores que carregam informação: ponto do banco e barra do limite. */
+  .dot, .bar { forced-color-adjust: none; }
   button[aria-pressed='true'], [aria-current='page'], [role='option'][aria-selected='true'] { outline: 2px solid Highlight; }
 }
 

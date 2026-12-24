@@ -98,6 +98,7 @@ export function VoiceButton({ data, onNeedBank, onReview }: Props) {
 
   if (!format) return null
   const recording = phase === 'recording'
+  const status = { idle: '', starting: 'Abrindo o microfone…', recording: 'Gravando', sending: 'Transcrevendo…' }[phase]
 
   return (
     <>
@@ -112,10 +113,11 @@ export function VoiceButton({ data, onNeedBank, onReview }: Props) {
       >
         <Icon d={recording ? 'M7 7h10v10H7z' : 'M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4'} width={2.4} />
       </button>
+      {/* Sempre na página, para o leitor de tela anunciar a troca de estado, mas não a contagem. */}
+      <span className="sr-only" role="status">{status}</span>
       {phase !== 'idle' && (
         <div className="voice-status">
-          {/* A contagem muda a cada segundo; o leitor de tela ouve só a troca de estado. */}
-          <span role="status">{recording ? 'Gravando' : phase === 'sending' ? 'Transcrevendo…' : 'Abrindo o microfone…'}</span>
+          <span aria-hidden="true">{status}</span>
           {recording && <span className="tabular" aria-hidden="true">{left} s</span>}
           <button type="button" className="link" onClick={() => { cancel(); button.current?.focus() }}>Cancelar</button>
         </div>

@@ -82,6 +82,11 @@ function Importer({ data, onImported }: Props) {
   const rows = ready?.rows.map((row, i) => ({ ...row, categoryId: categories[keys[i]!] ?? row.categoryId })) ?? []
   const isCard = cardBankIds(data).has(bank.id)
 
+  const summary = ready
+    ? `${plural(rows.length, 'lançamento novo', 'lançamentos novos')} para ${bank.name}.` +
+      (ready.duplicates > 0 ? ` ${plural(ready.duplicates, 'repetido ignorado', 'repetidos ignorados')}.` : '')
+    : ''
+
   // Só sai da tela depois de gravar; falhando, a revisão fica.
   async function confirm() {
     let changes
@@ -117,14 +122,14 @@ function Importer({ data, onImported }: Props) {
         {error && <p className="form-error" role="alert">{error}</p>}
       </section>
 
+      {/* Sempre na página: o leitor de tela anuncia quando a revisão fica pronta. */}
+      <span className="sr-only" role="status">{summary}</span>
+
       {ready && (
         <section className="glass import-card" aria-labelledby="t-revisao">
           <div>
             <h2 id="t-revisao">Revise antes de importar</h2>
-            <span className="row-sub" role="status">
-              {plural(rows.length, 'lançamento novo', 'lançamentos novos')} para {bank.name}.
-              {ready.duplicates > 0 && ` ${plural(ready.duplicates, 'repetido ignorado', 'repetidos ignorados')}.`}
-            </span>
+            <span className="row-sub">{summary}</span>
           </div>
           {statement?.account?.isCard && !isCard && (
             <p className="warning">O arquivo parece ser de cartão de crédito, mas {bank.name} não está cadastrado como cartão.</p>
