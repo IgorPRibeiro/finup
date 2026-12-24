@@ -9,7 +9,7 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - Sem intermediário de integração bancária. Open Finance direto não é viável sem participação regulada; usar importação OFX/CSV até existir API oficial elegível por banco.
 - Nunca apagar/recriar o store do Core Data nem mudar chaves de dedupe sem autorização.
 - Testes no simulador com dados sintéticos e bundle id separado (não misturar com dados reais).
-- Tasks no GitHub (`IgorPRibeiro/finup`): toda task nova identificada vira issue na hora, sem pedir confirmação (`gh issue create --milestone "<marco>" --label <tipo>,<área>`). Uma issue por task, título curto; corpo com **Problema**, **Abordagem** (bullets), **Pronto quando** (checklist `- [ ]`), **Pendência**/**Depende de #N** quando houver e **Arquivos**. Milestone = marco do `PLANO.md`. Labels: `bug`, `feature`, `chore` + `ios`, `api`. PR fecha a issue com `Closes #N`.
+- Tasks no GitHub (`IgorPRibeiro/finup`): toda task nova identificada vira issue na hora, sem pedir confirmação (`gh issue create --milestone "<marco>" --label <tipo>,<área>`). Uma issue por task, título curto; corpo com **Problema**, **Abordagem** (bullets), **Pronto quando** (checklist `- [ ]`), **Pendência**/**Depende de #N** quando houver e **Arquivos**. Milestone = marco do `PLANO.md`. Labels: `bug`, `feature`, `chore` + `ios`, `api`, `web`. PR fecha a issue com `Closes #N`.
 
 ## Estrutura (primeiro marco)
 
@@ -26,6 +26,7 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo); estorno abate o gasto.
 - `finup/Services/TransferMatcher.swift` — regras de transferência própria, pagamento de fatura e estorno (no cartão, todo crédito que não é pagamento). Recalculadas a cada importação, exceto o que foi marcado à mão (`transferSetByUser`).
 - `api/` — finup-api (Node 26, sem deps): transcrição por voz via OpenRouter; `npm test` em `api/`. Deploy: `.github/workflows/api.yml` → VM OCI (Docker Compose atrás do nginx do host, `api/nginx.conf`). Segredos só no `api/.env` da VM.
+- `web/` — Finup Web (Vite + React + TypeScript); decisões e contrato da API em `PLANO.md` (Marco 3). Design em `~/Documents/projects/.maestri/shared/design-web/` (não versionado).
 - `finupTests/` — XCTests (parsers, dedupe, importer, SQLite reaberto, limite mensal).
 
 ## Verificação
