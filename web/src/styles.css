@@ -293,3 +293,15 @@ button:disabled { opacity: 0.5; cursor: default; }
 .negative { color: #ffa8a3; }
 .muted { color: var(--text-2); }
 .badge { display: inline-block; margin-left: 8px; padding: 0 8px; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 9px; font-size: 12px; color: #fff; }
+
+/* Extrato */
+.ledger { gap: 16px; padding-top: 20px; }
+.ledger-filters { display: flex; flex-direction: column; gap: 12px; padding: 0 8px; }
+.ledger-line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.month { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+.month button { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
+.month span { min-width: 140px; text-align: center; font-weight: 600; }
+.ledger-search { flex: 1 1 220px; width: auto; min-width: 0; }
+.ledger-category { flex: 0 1 300px; min-width: 240px; }
+.divider { width: 1px; margin: 6px 4px; background: #48484a; }
+.ledger-totals { display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 13px; color: #d8d8de; }
