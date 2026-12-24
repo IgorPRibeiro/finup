@@ -14,6 +14,7 @@ export function QuickEntry({ data }: { data: State }) {
     event.preventDefault()
     const entry = quickEntry(text, data.categories)
     if (!entry) return store.notify('Não encontrei o valor. Tente “gastei 45 reais de Uber”.')
+    if ('ambiguous' in entry) return store.notify('Não sei qual número é o valor. Escreva com R$, como “R$ 15”.')
     const bank = data.banks.find((b) => b.main)
     if (!bank) return setAddingBank(true) // o texto fica para depois do cadastro
     void store.commit(
