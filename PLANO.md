@@ -96,7 +96,7 @@ Resultado esperado: entrar no navegador, importar um extrato, organizar por banc
 - **Uma conta só:** app pessoal. A conta é criada por comando na VM; "Criar conta" e "Esqueci a senha" do design não entram (trocar a senha = rodar o comando de novo).
 - **Sem "Conectar banco":** o design prevê conexão automática por um provedor, o que contraria a regra de não usar intermediário. Entram o cadastro manual e a importação OFX/CSV. O aviso "parou de atualizar" também fica fora.
 - **Stack:** `web/` com Vite, React e TypeScript. Sem biblioteca de UI, gráfico, rota ou estado: o design já traz SVG e CSS próprios. Lógica pura em `web/src/lib/`, testada com `node --test`.
-- **Mesma origem:** o nginx serve os arquivos estáticos e encaminha `/v1` e `/health` para a API; em desenvolvimento, o proxy do Vite faz o mesmo. Sem CORS.
+- **Site na Vercel, dados na VM:** a Vercel publica `web/` a cada push na `master` (nas outras branches, uma prévia) e encaminha `/v1` para a API (`web/vercel.json`). Para o navegador é a mesma origem: sem CORS e com o cookie `__Host-`. Em desenvolvimento, o proxy do Vite faz o mesmo. Os testes rodam no build da Vercel, então código quebrado não é publicado. As prévias usam a mesma API, com os dados de verdade.
 - **Fora do marco:** sincronizar com o app iOS. Até lá, web e iPhone têm dados separados.
 
 ### Contrato da API
