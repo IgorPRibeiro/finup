@@ -110,6 +110,7 @@ Dinheiro em centavos inteiros com sinal (negativo = gasto). Datas são dias civi
 | `DELETE /v1/session` | 204 |
 | `GET /v1/state` | 200 `{ banks, categories, transactions, settings }` |
 | `POST /v1/changes` | 200 `{ skipped: [ids] }`; 400 `invalid_change`; 413 `too_large` |
+| `POST /v1/voice-entries` | a mesma do iOS (Bearer). Na web usa a sessão e exige `Sec-Fetch-Site: same-origin`; sem ele, 403 `forbidden` |
 
 ```ts
 type Bank = { id: string; name: string; type: 'Conta corrente' | 'Conta digital' | 'Poupança' | 'Cartão de crédito' | 'Dinheiro'; color: string /* #RRGGBB */; initialCents: number; main: boolean }
