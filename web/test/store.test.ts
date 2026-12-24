@@ -58,3 +58,13 @@ test('sessão vencida ao gravar volta para Entrar e apaga os dados da memória',
   assert.equal(store.snapshot().status, 'signedOut')
   assert.equal(store.snapshot().data, null)
 })
+
+test('commit informa se gravou', async () => {
+  const api = fake()
+  const store = createStore(api)
+  await store.start()
+  assert.equal(await store.commit({ put: { transactions: [tx('t3')] } }), true)
+  api.send = offline
+  assert.equal(await store.commit({ put: { transactions: [tx('t4')] } }), false)
+  assert.deepEqual(ids(store), ['t1', 't2', 't3'])
+})

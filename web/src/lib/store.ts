@@ -16,7 +16,7 @@ export function createStore(api: Api) {
   let snapshot: Snapshot = { status: 'loading', email: '', data: null, toast: null }
   let confirmed: State | null = null
   let pending: Changes[] = []
-  let queue: Promise<void> = Promise.resolve()
+  let queue: Promise<unknown> = Promise.resolve()
   let session = 0 // respostas de uma sessão encerrada são ignoradas
   const listeners = new Set<() => void>()
 
@@ -46,17 +46,21 @@ export function createStore(api: Api) {
     }
   }
 
-  async function send(changes: Changes, mine: number) {
-    if (mine !== session) return
+  async function send(changes: Changes, mine: number): Promise<boolean> {
+    if (mine !== session) return false
     try {
       const { skipped } = await api.send(changes)
-      if (mine !== session) return
+      if (mine !== session) return false
       confirmed = apply(confirmed!, withoutSkipped(changes, skipped))
       pending = pending.filter((item) => item !== changes)
       set({})
+      return true
     } catch (error) {
-      if (mine !== session) return
-      if (expired(error)) return leave()
+      if (mine !== session) return false
+      if (expired(error)) {
+        leave()
+        return false
+      }
       pending = pending.filter((item) => item !== changes)
       set({ toast: { text: 'Não foi possível salvar. A alteração foi revertida.' } })
       // A resposta pode ter se perdido depois de o servidor gravar: confere, se houver rede.
@@ -65,17 +69,20 @@ export function createStore(api: Api) {
         confirmed = fresh
         set({})
       }
+      return false
     }
   }
 
-  /** Aplica na hora e envia em ordem. Com `text`, mostra o aviso com "Desfazer". */
-  function commit(changes: Changes, text?: string): Promise<void> {
-    if (!snapshot.data) return queue
+  /** Aplica na hora e envia em ordem. Com `text`, mostra o aviso com "Desfazer". Resolve com "gravou?". */
+  function commit(changes: Changes, text?: string): Promise<boolean> {
+    if (!snapshot.data) return Promise.resolve(false)
     const undo = invert(snapshot.data, changes)
     pending.push(changes)
     set({ toast: text ? { text, undo } : null })
     const mine = session
-    return (queue = queue.then(() => send(changes, mine)))
+    const saved = queue.then(() => send(changes, mine))
+    queue = saved
+    return saved
   }
 
   return {
