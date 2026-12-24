@@ -177,6 +177,7 @@ input::placeholder { color: #b8b8bf; opacity: 1; }
   align-items: center;
   gap: 12px;
   min-height: 48px;
+  max-width: 640px;
   padding: 6px 8px 6px 20px;
   border-radius: 24px;
   background: #fff;
@@ -275,8 +276,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .chips.card-head { justify-content: flex-start; gap: 8px; }
 
 /* Lançamentos */
-.quick { flex: 0 1 460px; min-width: min(100%, 280px); display: flex; gap: 8px; color: #fff; }
-.quick .field { flex: 1; min-width: 0; }
+.quick { flex: 0 1 460px; min-width: min(100%, 280px); display: flex; flex-wrap: wrap; gap: 8px; color: #fff; }
+.quick .field { flex: 1; min-width: 0; width: auto; }
+.mic { width: 48px; height: 48px; flex-shrink: 0; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: #000; background: linear-gradient(180deg, #a9c7ff, #6e97e8); }
+.mic.recording { background: #ff453a; }
+.mic[aria-disabled='true'] { opacity: 0.5; cursor: default; }
+.voice-status { order: 1; flex-basis: 100%; display: flex; align-items: center; justify-content: flex-end; gap: 12px; font-weight: 600; }
 .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 12px; background: #2c2c2e; }
 .segmented button { height: 40px; border-radius: 10px; font-weight: 600; color: #aeaeb2; }
 .segmented .expense[aria-pressed='true'] { color: #ff8a84; background: #4a2321; }

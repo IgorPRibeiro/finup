@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { amountText, money, todayISO } from '../lib/format.ts'
 import { parseCents } from '../lib/quickEntry.ts'
+import type { Draft } from '../lib/voice.ts'
 import type { Category, State, Transaction } from '../lib/types.ts'
 import { store } from '../store.ts'
 import { CategorySelect } from './CategorySelect.tsx'
@@ -9,14 +10,25 @@ import { Field, FormDialog, Group, type FormError } from './Form.tsx'
 
 type Kind = 'gasto' | 'receita'
 
+type Props = {
+  data: State
+  transaction?: Transaction
+  /** Preenchimento de um lançamento novo (voz), para revisar antes de salvar. */
+  draft?: Draft
+  /** O que foi ouvido, mostrado na revisão. */
+  heard?: string
+  onClose: () => void
+}
+
 /** Sem `transaction`, cria um lançamento manual no banco principal. Exige ao menos um banco. */
-export function TransactionDialog({ data, transaction, onClose }: { data: State; transaction?: Transaction; onClose: () => void }) {
-  const originalKind: Kind = transaction && transaction.cents > 0 ? 'receita' : 'gasto'
+export function TransactionDialog({ data, transaction, draft, heard, onClose }: Props) {
+  const initial = transaction ?? draft
+  const originalKind: Kind = initial && initial.cents > 0 ? 'receita' : 'gasto'
   // A categoria que o lançamento já tem vale mesmo que não combine (um estorno, por exemplo).
-  const fitting = (kind: Kind) => data.categories.filter((c: Category) => c.kind === 'ambos' || c.kind === kind || (kind === originalKind && c.id === transaction?.categoryId))
+  const fitting = (kind: Kind) => data.categories.filter((c: Category) => c.kind === 'ambos' || c.kind === kind || (kind === originalKind && c.id === initial?.categoryId))
 
   const [kind, setKind] = useState(originalKind)
-  const [categoryId, setCategoryId] = useState(transaction?.categoryId ?? fitting('gasto')[0]!.id)
+  const [categoryId, setCategoryId] = useState(initial?.categoryId ?? fitting(originalKind)[0]!.id)
   const [bankId, setBankId] = useState(transaction?.bankId ?? (data.banks.find((b) => b.main) ?? data.banks[0]!).id)
   const [isTransfer, setTransfer] = useState(transaction?.isTransfer ?? false)
 
@@ -58,14 +70,15 @@ export function TransactionDialog({ data, transaction, onClose }: { data: State;
       onSave={save}
       remove={transaction && { confirm: 'Excluir este lançamento?', run: remove }}
     >
+      {heard && <p>Ouvi “{heard}”. Confira antes de salvar.</p>}
       <div className="segmented" role="group" aria-label="Tipo">
         <button type="button" className="expense" aria-pressed={kind === 'gasto'} onClick={() => changeKind('gasto')}>Gasto</button>
         <button type="button" className="income" aria-pressed={kind === 'receita'} onClick={() => changeKind('receita')}>Receita</button>
       </div>
-      <Field label="Valor (R$)" name="value" className="big" inputMode="decimal" placeholder="0,00" defaultValue={amountText(Math.abs(transaction?.cents ?? 0))} data-autofocus />
+      <Field label="Valor (R$)" name="value" className="big" inputMode="decimal" placeholder="0,00" defaultValue={amountText(Math.abs(initial?.cents ?? 0))} data-autofocus />
       <div className="form-row">
-        <Field label="Descrição" name="name" placeholder="Ex.: Mercado" maxLength={200} defaultValue={transaction?.name} />
-        <Field label="Data" name="date" type="date" defaultValue={transaction?.date ?? todayISO()} />
+        <Field label="Descrição" name="name" placeholder="Ex.: Mercado" maxLength={200} defaultValue={initial?.name} />
+        <Field label="Data" name="date" type="date" defaultValue={initial?.date ?? todayISO()} />
       </div>
       <Group label="Categoria" className="">
         <CategorySelect categories={fitting(kind)} value={categoryId} onChange={setCategoryId} inline />
