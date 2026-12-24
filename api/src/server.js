@@ -54,7 +54,13 @@ function createWebRoutes({ db, insecureCookies, now }) {
     } catch {}
   }
 
-  return async function web(req, res) {
+  // Audio is not application/json, so here only Sec-Fetch-Site stops other sites: absent is refused.
+  const denyVoice = (req) => {
+    if (!sessionEmail(db, tokenOf(req), now())) return [401, 'unauthorized']
+    if (req.headers['sec-fetch-site'] !== 'same-origin') return [403, 'forbidden']
+  }
+
+  const routes = async (req, res) => {
     const route = `${req.method} ${req.url}`
     if (!['POST /v1/session', 'GET /v1/session', 'DELETE /v1/session', 'GET /v1/state', 'POST /v1/changes'].includes(route)) {
       return json(res, 404, { error: 'not_found' })
@@ -98,6 +104,8 @@ function createWebRoutes({ db, insecureCookies, now }) {
       throw error
     }
   }
+
+  return { routes, denyVoice }
 }
 
 // ponytail: one shared bearer token for a single-user app; per-user auth when there are users.
@@ -116,8 +124,12 @@ export function createApp({
     try {
       // HEAD too: uptime monitors (UptimeRobot) probe with it; Node drops the body.
       if ((req.method === 'GET' || req.method === 'HEAD') && req.url === '/health') return json(res, 200, { ok: true })
-      if (req.method !== 'POST' || req.url !== '/v1/voice-entries') return await web(req, res)
-      if (!timingSafeEqual(sha(req.headers.authorization ?? ''), expected)) return json(res, 401, { error: 'unauthorized' })
+      if (req.method !== 'POST' || req.url !== '/v1/voice-entries') return await web.routes(req, res)
+      // iOS sends the Bearer token; the web app, without one, its session cookie.
+      if (!timingSafeEqual(sha(req.headers.authorization ?? ''), expected)) {
+        const denied = req.headers.authorization ? [401, 'unauthorized'] : web.denyVoice(req)
+        if (denied) return json(res, denied[0], { error: denied[1] })
+      }
 
       const mimeType = mediaType(req)
       if (!AUDIO_TYPES.has(mimeType)) return json(res, 415, { error: 'unsupported_media_type', accepted: [...AUDIO_TYPES] })
