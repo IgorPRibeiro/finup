@@ -1,3 +1,92 @@
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { CursorLight } from './components/CursorLight.tsx'
+import { Dialog } from './components/Dialog.tsx'
+import { Sidebar } from './components/Sidebar.tsx'
+import { Toast } from './components/Toast.tsx'
+import { heading, routeFrom } from './lib/routes.ts'
+import { store, useStore } from './store.ts'
+import { Login } from './views/Login.tsx'
+
+// Mostruário dos componentes em #dev, só em desenvolvimento: não entra no build.
+const DevGallery = import.meta.env.DEV ? lazy(() => import('./views/DevGallery.tsx')) : null
+
+const subscribeHash = (listener: () => void) => {
+  window.addEventListener('hashchange', listener)
+  return () => window.removeEventListener('hashchange', listener)
+}
+
 export function App() {
-  return <h1>Finup</h1>
+  const { status, data, toast } = useStore()
+
+  useEffect(() => void store.start(), [])
+
+  return (
+    <>
+      {status === 'signedOut' ? (
+        <Login />
+      ) : data ? (
+        <Shell />
+      ) : (
+        <main className="center">
+          {status === 'offline' ? (
+            <>
+              <p role="alert">Não foi possível falar com o servidor.</p>
+              <button type="button" className="secondary" onClick={store.start}>Tentar de novo</button>
+            </>
+          ) : (
+            <p role="status">Carregando…</p>
+          )}
+        </main>
+      )}
+      <Toast toast={toast} onUndo={store.undo} onClose={store.closeToast} />
+    </>
+  )
+}
+
+function Shell() {
+  const data = useStore().data!
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash)
+  const route = routeFrom(hash)
+  const { title, sub } = heading(route, new Date())
+  const [newOpen, setNewOpen] = useState(false)
+  const main = useRef<HTMLElement>(null)
+  const title1 = useRef<HTMLHeadingElement>(null)
+  const shown = useRef(route)
+
+  useEffect(() => {
+    document.title = `${title} | Finup`
+    // Na troca de tela o foco vai para o título; na primeira carga fica onde está.
+    if (shown.current !== route) title1.current?.focus()
+    shown.current = route
+  }, [route, title])
+
+  return (
+    <div className="app">
+      <CursorLight />
+      {/* Sem href="#conteudo": o endereço é a navegação. */}
+      <button type="button" className="skip" onClick={() => main.current?.focus()}>Pular para o conteúdo</button>
+      <div className="shell">
+        <Sidebar route={route} data={data} onNew={() => setNewOpen(true)} />
+        <main ref={main} tabIndex={-1}>
+          <header>
+            <h1 ref={title1} id="titulo" tabIndex={-1}>{title}</h1>
+            <span>{sub}</span>
+          </header>
+          {DevGallery && hash === '#dev' && (
+            <Suspense>
+              <DevGallery />
+            </Suspense>
+          )}
+        </main>
+      </div>
+      {newOpen && (
+        <Dialog title="Novo lançamento" onClose={() => setNewOpen(false)}>
+          <p>O lançamento manual chega na próxima etapa.</p>
+          <div className="dialog-actions">
+            <button type="button" className="secondary" onClick={() => setNewOpen(false)}>Fechar</button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  )
 }
