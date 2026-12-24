@@ -1,7 +1,7 @@
 // Web app data (one account). Column names are the contract's field names, so
 // each TABLES entry drives validation, writing and reading.
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -62,7 +62,7 @@ const SCHEMA = `
   CREATE TABLE sessions (tokenHash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL);
 `
 
-function transaction(db, work) {
+export function transaction(db, work) {
   db.exec('BEGIN IMMEDIATE')
   try {
     const result = work()
@@ -74,8 +74,16 @@ function transaction(db, work) {
   }
 }
 
+// Readable by the owner only, also for files a volume already has. SQLite creates its
+// journal and WAL with the database's mode.
+function ownerOnly(path) {
+  mkdirSync(dirname(path), { recursive: true })
+  closeSync(openSync(path, 'a', 0o600))
+  for (const suffix of ['', '-journal', '-wal', '-shm']) if (existsSync(path + suffix)) chmodSync(path + suffix, 0o600)
+}
+
 export function openDatabase(path) {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+  if (path !== ':memory:') ownerOnly(path)
   const db = new DatabaseSync(path)
   // busy_timeout: create-user.js writes to the same file while the server runs.
   db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000')

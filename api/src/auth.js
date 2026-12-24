@@ -1,6 +1,7 @@
 // The web app's single account: password, sessions and login rate limit.
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { isIPv6 } from 'node:net'
+import { transaction } from './db.js'
 import { promisify } from 'node:util'
 
 export const SESSION_SECONDS = 30 * 24 * 3600
@@ -22,8 +23,10 @@ async function hashPassword(password, salt = randomBytes(16)) {
 /** Creates or replaces the account; every open session ends. */
 export async function createAccount(db, email, password) {
   const passwordHash = await hashPassword(password)
-  db.prepare('INSERT OR REPLACE INTO account (id, email, passwordHash) VALUES (1, ?, ?)').run(email.trim().toLowerCase(), passwordHash)
-  db.exec('DELETE FROM sessions')
+  transaction(db, () => {
+    db.prepare('INSERT OR REPLACE INTO account (id, email, passwordHash) VALUES (1, ?, ?)').run(email.trim().toLowerCase(), passwordHash)
+    db.exec('DELETE FROM sessions')
+  })
 }
 
 /** The new session token, or null when the credentials are wrong. */
@@ -37,8 +40,10 @@ export async function openSession(db, email, password, now) {
 
   const token = randomBytes(32).toString('base64url')
   db.prepare('DELETE FROM sessions WHERE expiresAt <= ?').run(now)
-  db.prepare('INSERT INTO sessions (tokenHash, expiresAt) VALUES (?, ?)').run(sha(token), now + SESSION_SECONDS * 1000)
-  return token
+  // Only if the password checked above is still the current one: it may have changed meanwhile.
+  const { changes } = db.prepare('INSERT INTO sessions SELECT ?, ? FROM account WHERE passwordHash = ?')
+    .run(sha(token), now + SESSION_SECONDS * 1000, account.passwordHash)
+  return changes ? token : null
 }
 
 export const sessionEmail = (db, token, now) =>

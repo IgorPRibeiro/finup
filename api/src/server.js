@@ -165,7 +165,8 @@ export function createApp({
       })
     } catch (error) {
       if (req.url === '/v1/voice-entries') {
-        console.error(error)
+        // Name, code and status only: messages can quote what the provider or the model answered.
+        console.error('voice failed', error.name, error.code ?? '', error.status ?? '')
         if (!res.headersSent) json(res, 502, { error: 'upstream_failed' })
       } else {
         // Name and code only: messages and objects could carry financial data.
