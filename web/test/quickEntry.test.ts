@@ -69,3 +69,16 @@ test('guess respeita o tipo, a categoria existente e cai em outros', () => {
   assert.equal(guess('uber', 'gasto', categories.filter((c) => c.id !== 'transp')), 'outros')
   assert.equal(guess('xyz', 'receita', categories), 'outros')
 })
+
+test('guess com texto de extrato: sem acento e sem casar dentro de outra palavra', () => {
+  const cases: [string, string][] = [
+    ['IMPOSTO DE RENDA', 'outros'], ['CONTA DE AGUA', 'contas'], ['CAFE', 'alim'], ['ALMOCO', 'alim'], ['METRO SP', 'transp'],
+    ['SHOWROOM', 'outros'], ['CAFETERIA CENTRAL', 'alim'], ['POSTO SHELL', 'transp'], ['ONIBUS', 'transp'], ['TAXI', 'transp'],
+    ['FARMACIA', 'saude'], ['Farmácia', 'saude'], ['CONSULTA MEDICA', 'saude'], ['MEDICAO DE OBRA', 'outros'],
+    ['LUZ', 'contas'], ['LUZIA SILVA', 'outros'], ['JAGUAR', 'outros'], ['UBERLANDIA', 'outros'], ['UBERTRIP', 'transp'],
+    ['SUPERMERCADO', 'alim'], ['BAR DO ZE', 'lazer'], ['ZANZIBAR', 'outros'], ['SHOWS', 'lazer'], ['COMPROVANTE', 'outros'],
+    ['CONDOMINIO', 'moradia'], ['COMPRAS', 'compras'],
+  ]
+  for (const [text, expected] of cases) assert.equal(guess(text, 'gasto', categories), expected, text)
+  assert.equal(guess('SALARIO', 'receita', categories), 'salario')
+})

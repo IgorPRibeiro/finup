@@ -23,24 +23,26 @@ export function parseCents(text: string): number | null {
   return sign && cents ? -cents : cents
 }
 
+// Comparadas sem acento. `\b` onde o trecho aparece dentro de outras palavras
+// (imposto, showroom, medição, Luzia, Uberlândia).
 const RULES: [string, RegExp][] = [
   // "99" sozinho: não casa dentro de um valor como 1.299 ou 99,90.
-  ['transp', /uber|(?<![\d.,])99(?![\d]|[.,]\d)|táxi|taxi|ônibus|gasolina|posto|metrô/],
-  ['alim', /mercado|padaria|restaurante|lanche|ifood|almoço|jantar|café/],
-  ['saude', /farm[aá]cia|médic|drogaria/],
+  ['transp', /\buber(trip)?\b|(?<![\d.,])99(?![\d]|[.,]\d)|\btaxi\b|\bonibus\b|\bgasolina\b|\bposto\b|\bmetro\b/],
+  ['alim', /mercado|padaria|restaurante|lanche|ifood|almoco|jantar|\bcafe(s|teria)?\b/],
+  ['saude', /farmacia|\bmedic(o|a|os|as|amentos?)?\b|drogaria/],
   ['moradia', /aluguel|condom/],
-  ['contas', /luz|água|internet|energia|telefone/],
-  ['lazer', /cinema|show|streaming|bar\b/],
-  ['salario', /sal[aá]rio/],
+  ['contas', /\bluz\b|\bagua\b|internet|energia|telefone/],
+  ['lazer', /cinema|\bshows?\b|streaming|\bbar\b/],
+  ['salario', /salario/],
   ['freela', /freela|projeto/],
-  ['compras', /compr|loja/],
+  ['compras', /\bcompr(?!ovante)|\blojas?\b/],
 ]
 
 /** Id da categoria sugerida pela descrição; `outros` quando nada casa. */
 export function guess(text: string, kind: 'gasto' | 'receita', categories: Category[]): string {
-  const lower = text.toLowerCase()
+  const plain = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
   const fits = (id: string) => categories.some((c) => c.id === id && (c.kind === kind || c.kind === 'ambos'))
-  return RULES.find(([id, regex]) => regex.test(lower) && fits(id))?.[0] ?? 'outros'
+  return RULES.find(([id, regex]) => regex.test(plain) && fits(id))?.[0] ?? 'outros'
 }
 
 // Grupo 1: "R$"; grupo 2: o número; grupo 3: "mil"; grupo 4: "reais", "conto"…
