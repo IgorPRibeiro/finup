@@ -8,6 +8,7 @@ import { todayISO } from './lib/format.ts'
 import { heading, routeFrom } from './lib/routes.ts'
 import { store, useStore } from './store.ts'
 import { Home } from './views/Home.tsx'
+import { Import } from './views/Import.tsx'
 import { Ledger, type LedgerFilters } from './views/Ledger.tsx'
 import { Limit } from './views/Limit.tsx'
 import { Login } from './views/Login.tsx'
@@ -92,6 +93,7 @@ function Shell() {
           </header>
           {route === 'inicio' && <Home data={data} onLedger={(patch) => openLedger(todayISO().slice(0, 7), patch)} />}
           {route === 'extrato' && <Ledger data={data} filters={filters} onChange={(patch) => setFilters({ ...filters, ...patch })} />}
+          {route === 'importar' && <Import data={data} onImported={(month, bankId) => openLedger(month, { bankId })} />}
           {route === 'bancos' && <Manage data={data} />}
           {route === 'limite' && <Limit data={data} />}
           {DevGallery && hash === '#dev' && (
