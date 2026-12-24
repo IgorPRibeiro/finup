@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { apply, bankBalance, invert, withoutSkipped } from '../src/lib/changes.ts'
+import { apply, bankBalance, bankChanges, invert, withoutSkipped } from '../src/lib/changes.ts'
 import { money } from '../src/lib/format.ts'
 import { bank, state, tx } from './fixtures.ts'
 
@@ -30,4 +30,22 @@ test('lançamento recusado por dedupeKey não entra no estado confirmado', () =>
 test('saldo soma o saldo inicial e os lançamentos do banco', () => {
   assert.equal(bankBalance(state(), 'b1'), 10_000 - 1_000 + 5_000)
   assert.equal(money(-123456).replace(/\s/g, ' '), '−R$ 1.234,56')
+})
+
+test('virar ou deixar de ser cartão remarca a fatura na mesma gravação', () => {
+  const payment = tx('p', { name: 'Pagamento recebido', cents: 5_000, source: 'Importado' })
+  const manual = tx('m', { name: 'Pagamento recebido', cents: 5_000, source: 'Importado', transferSetByUser: true })
+  const before = { ...state(), transactions: [payment, manual] }
+  const card = { ...bank('b1'), type: 'Cartão de crédito' as const }
+
+  const changes = bankChanges(before, card)!
+  assert.deepEqual(changes.put!.transactions!.map((t) => [t.id, t.isTransfer]), [['p', true]])
+  const after = apply(before, changes)
+  assert.deepEqual(bankChanges(after, bank('b1'))!.put!.transactions!.map((t) => [t.id, t.isTransfer]), [['p', false]])
+  assert.equal(bankChanges(before, { ...bank('b1'), name: 'Outro nome' })!.put!.transactions, undefined)
+})
+
+test('remarcar mais de 5.000 lançamentos de uma vez é recusado', () => {
+  const many = Array.from({ length: 5_001 }, (_, i) => tx(`p${i}`, { name: 'Pagamento recebido', cents: 5_000, source: 'Importado' }))
+  assert.equal(bankChanges({ ...state(), transactions: many }, { ...bank('b1'), type: 'Cartão de crédito' }), null)
 })

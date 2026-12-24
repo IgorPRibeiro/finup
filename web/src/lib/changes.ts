@@ -1,4 +1,5 @@
-import type { Changes, State } from './types.ts'
+import { transferChanges } from './transfers.ts'
+import type { Bank, Changes, State } from './types.ts'
 
 const KINDS = ['banks', 'categories', 'transactions'] as const
 type Item = { id: string }
@@ -59,3 +60,18 @@ export const bankBalance = (state: State, bankId: string): number =>
     (sum, t) => (t.bankId === bankId ? sum + t.cents : sum),
     state.banks.find((b) => b.id === bankId)?.initialCents ?? 0,
   )
+
+const MAX_TRANSACTIONS = 5_000 // teto da API por chamada
+
+/**
+ * A gravação de um banco. Entrar ou sair de "Cartão de crédito" muda o que é fatura e
+ * estorno, então as marcas de transferência vão junto. `null` se passar do teto.
+ */
+export function bankChanges(state: State, bank: Bank): Changes | null {
+  const changes: Changes = { put: { banks: [bank] } }
+  const old = state.banks.find((b) => b.id === bank.id)
+  if (!old || (old.type === 'Cartão de crédito') === (bank.type === 'Cartão de crédito')) return changes
+  const marks = transferChanges(apply(state, changes))
+  if (marks.length > MAX_TRANSACTIONS) return null
+  return marks.length ? { put: { banks: [bank], transactions: marks } } : changes
+}
