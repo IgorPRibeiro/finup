@@ -4,11 +4,14 @@ import { quickEntry } from '../lib/quickEntry.ts'
 import type { State } from '../lib/types.ts'
 import { store } from '../store.ts'
 import { BankDialog } from './BankDialog.tsx'
+import { TransactionDialog } from './TransactionDialog.tsx'
+import { VoiceButton, type Review } from './VoiceButton.tsx'
 
 /** Lançamento rápido por texto: "gastei 45 reais de Uber". */
 export function QuickEntry({ data }: { data: State }) {
   const [text, setText] = useState('')
   const [addingBank, setAddingBank] = useState(false)
+  const [review, setReview] = useState<Review | null>(null)
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -35,8 +38,11 @@ export function QuickEntry({ data }: { data: State }) {
     <>
       <form className="quick" onSubmit={submit}>
         <input className="field" aria-label="Lançamento rápido" placeholder="Ex.: gastei 45 reais de Uber" maxLength={200} value={text} onChange={(event) => setText(event.target.value)} />
+        <VoiceButton data={data} onNeedBank={() => setAddingBank(true)} onReview={setReview} />
         <button type="submit" className="secondary">Lançar</button>
       </form>
+      {/* Fora do form: o envio do diálogo não pode virar um lançamento rápido. */}
+      {review && <TransactionDialog data={data} {...review} onClose={() => setReview(null)} />}
       {addingBank && <BankDialog data={data} onClose={() => setAddingBank(false)} />}
     </>
   )

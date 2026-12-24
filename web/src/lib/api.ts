@@ -2,10 +2,25 @@ import type { Changes, State } from './types.ts'
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, code: string) {
+  code: string
+  /** Só a voz devolve: o que foi ouvido quando não é um lançamento. */
+  transcript?: string
+  constructor(status: number, code: string, transcript?: string) {
     super(code)
     this.status = status
+    this.code = code
+    this.transcript = transcript
   }
+}
+
+async function failure(response: Response): Promise<ApiError> {
+  const body = await response.json().catch(() => null)
+  return new ApiError(response.status, body?.error ?? '', body?.transcript)
+}
+
+export type VoiceReply = {
+  transcript: string
+  entry: { kind: 'expense' | 'income'; amount: string; description: string; date: string | null }
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -16,11 +31,20 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(20_000),
   })
-  if (!response.ok) {
-    const error = await response.json().catch(() => null)
-    throw new ApiError(response.status, error?.error ?? '')
-  }
+  if (!response.ok) throw await failure(response)
   return (response.status === 204 ? undefined : await response.json()) as T
+}
+
+/** Áudio MP4 para transcrever; não grava nada. */
+export async function sendVoice(audio: Blob, cancel: AbortSignal): Promise<VoiceReply> {
+  const response = await fetch('/v1/voice-entries', {
+    method: 'POST',
+    headers: { 'Content-Type': 'audio/mp4' },
+    body: audio,
+    signal: AbortSignal.any([cancel, AbortSignal.timeout(45_000)]), // a API faz duas chamadas de até 20 s
+  })
+  if (!response.ok) throw await failure(response)
+  return response.json()
 }
 
 export const api = {
