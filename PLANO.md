@@ -70,7 +70,7 @@ Importar e conferir um mês de movimentações de um banco no Finup. Depois, con
 
 ## API (finup-api) e lançamento por voz
 
-Arquitetura: `api/` neste repositório. Node 26 LTS sem dependências (http/fetch nativos), imagem `node:26-alpine` multi-arch, Docker Compose numa VM OCI, atrás do nginx do host (HTTPS via certbot; config em `api/nginx.conf`, a API só escuta em 127.0.0.1:3000). Stateless: a API só transcreve e interpreta; quem salva é o app, depois da revisão do usuário.
+Arquitetura: `api/` neste repositório. Node 26 LTS sem dependências (http/fetch nativos), imagem `node:26-alpine` multi-arch, Docker Compose numa VM OCI, atrás do nginx do host (HTTPS via certbot; config em `api/nginx.conf`, a API só escuta em 127.0.0.1:3000). No lançamento por voz a API só transcreve e interpreta; quem salva é o app, depois da revisão do usuário. Os dados da web ficam na API (ver Finup Web).
 
 - `POST /v1/voice-entries` — corpo = áudio M4A (máx. 15 s, conferido no cabeçalho MP4 antes de chamar a OpenRouter), `Authorization: Bearer <API_TOKEN>`.
 - Provedor: OpenRouter (chave dedicada presa ao guardrail `finup-api`: só os dois modelos, sem retenção de dados, teto de gasto). Transcrição: `openai/whisper-large-v3` (pt, `/audio/transcriptions`). Interpretação: `openai/gpt-6-luna` (`/chat/completions`) com saída estruturada → `{ kind: expense|income, amount, description, date }`.
@@ -127,7 +127,8 @@ type Changes = {
 - `POST /v1/changes` é atômico: aplica tudo ou nada. Uma ação da tela é uma chamada, e **Desfazer** é a mudança inversa.
 - Lançamento novo com `dedupeKey` já existente não é gravado e volta em `skipped`.
 - Depois de aplicar: todo lançamento aponta para banco e categoria existentes; havendo bancos, exatamente um é `main`; a categoria `outros` sempre existe. Se não, 400 e nada muda. Excluir um banco exige mover os lançamentos dele na mesma chamada.
-- Limites: 2 MB e 5.000 lançamentos por chamada.
+- Limites: 2 MB e 5.000 lançamentos por chamada, somando `put` e `delete`. Consequência: um banco com mais de 5.000 lançamentos não pode ser excluído numa chamada só.
+- Outros erros: 400 `invalid_request` (login malformado), 403 `forbidden` (outro site), 415 `unsupported_media_type`, 500 `internal`. Sair sem sessão também dá 204.
 - Banco de dados novo já vem com as 11 categorias do design (`alim`, `transp`, … `outros`) e nenhum banco.
 - `dedupeKey` segue as regras do iOS (`DedupeKey.swift`), mas usa o id do banco no lugar do nome, para renomear não duplicar: `ext:<bankId>|<FITID>` ou `hash:<sha256 de bankId|data|centavos|descrição normalizada>`, com sufixo `#n` na enésima repetição dentro do arquivo.
 
@@ -136,7 +137,7 @@ type Changes = {
 - Senha com `scrypt` (`node:crypto`). Token aleatório de 32 bytes no cookie, só o hash no banco, validade de 30 dias.
 - Cookie `__Host-finup`: `HttpOnly; Secure; SameSite=Strict; Path=/`. Só com `INSECURE_COOKIES=1` (desenvolvimento) vira `finup`, sem `Secure`, porque o WebKit recusa `Secure` em `http://localhost`.
 - `SameSite` não basta em `*.sslip.io` (subdomínios de terceiros podem contar como o mesmo site). Por isso toda escrita exige `Content-Type: application/json` e recusa `Sec-Fetch-Site` diferente de `same-origin`.
-- Limite de tentativas de login por IP e global.
+- Limite de tentativas de login em 15 minutos: 5 por IP e 50 no total, em memória. Senha de 12 a 200 caracteres.
 
 ### Fases
 
