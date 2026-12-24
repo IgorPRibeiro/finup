@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { apply, bankBalance, invert, withoutSkipped } from '../src/lib/changes.ts'
+import { money } from '../src/lib/format.ts'
+import { bank, state, tx } from './fixtures.ts'
+
+const sorted = (s: ReturnType<typeof state>) => ({
+  ...s,
+  banks: s.banks.toSorted((a, b) => a.id.localeCompare(b.id)),
+  transactions: s.transactions.toSorted((a, b) => a.id.localeCompare(b.id)),
+})
+
+test('inverter desfaz criação, edição, exclusão e ajustes na mesma chamada', () => {
+  const before = state()
+  const changes = {
+    put: { banks: [bank('b2')], transactions: [tx('t1', { bankId: 'b2', cents: -999 })] },
+    delete: { transactions: ['t2'] },
+    settings: { dailyLimitCents: 100, monthBudgetCents: 200 },
+  }
+  const after = apply(before, changes)
+  assert.deepEqual(after.transactions.map((t) => [t.id, t.cents]), [['t1', -999]])
+  assert.deepEqual(sorted(apply(after, invert(before, changes))), sorted(before))
+})
+
+test('lançamento recusado por dedupeKey não entra no estado confirmado', () => {
+  const changes = { put: { transactions: [tx('t8'), tx('t9')] } }
+  assert.deepEqual(apply(state(), withoutSkipped(changes, ['t9'])).transactions.map((t) => t.id), ['t1', 't2', 't8'])
+})
+
+test('saldo soma o saldo inicial e os lançamentos do banco', () => {
+  assert.equal(bankBalance(state(), 'b1'), 10_000 - 1_000 + 5_000)
+  assert.equal(money(-123456).replace(/\s/g, ' '), '−R$ 1.234,56')
+})
