@@ -6,17 +6,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../src/server.js'
 import { openDatabase } from '../src/db.js'
-import { createAccount } from '../src/auth.js'
+import { createAccount, createQueue } from '../src/auth.js'
 
 const EMAIL = 'teste@exemplo.com'
 const PASSWORD = 'senha-sintetica-123'
 const SECRET = 'segredo-de-origem-sintetico-0123456789'
 
-async function withWeb(fn, { insecureCookies = false, originSecret = SECRET } = {}) {
+async function withWeb(fn, { insecureCookies = false, originSecret = SECRET, loginQueue } = {}) {
   const db = openDatabase(':memory:')
   await createAccount(db, EMAIL, PASSWORD)
   const clock = { time: Date.UTC(2026, 0, 1) }
-  const server = createApp({ token: 'secret', db, insecureCookies, originSecret, now: () => clock.time }).listen(0)
+  const server = createApp({ token: 'secret', db, insecureCookies, originSecret, loginQueue, now: () => clock.time }).listen(0)
   await new Promise((resolve) => server.once('listening', resolve))
   const url = `http://127.0.0.1:${server.address().port}`
   const call = (method, path, { body, cookie, headers } = {}) =>
@@ -162,14 +162,60 @@ test('segredo ausente ou curto na API fecha a web; /health segue', async () => {
   }
 })
 
-test('limite global segura tentativas de muitos IPs, mesmo em paralelo', async () => {
+const from = (ip) => ({ 'X-Real-IP': ip })
+
+test('muitos visitantes errando não bloqueiam o dono', async () => {
   await withWeb(async ({ login }) => {
-    const statuses = await Promise.all(
-      Array.from({ length: 60 }, (_, i) => login('errada', { 'X-Real-IP': `198.51.100.${i}` }).then((r) => r.status)),
-    )
-    assert.equal(statuses.filter((s) => s === 401).length, 50)
-    assert.equal(statuses.filter((s) => s === 429).length, 10)
+    for (let round = 0; round < 5; round++) {
+      const statuses = await Promise.all(Array.from({ length: 12 }, (_, i) => login('errada', from(`198.51.100.${i}`)).then((r) => r.status)))
+      assert.deepEqual(statuses, Array(12).fill(401))
+    }
+    assert.equal((await login('errada', from('198.51.100.0'))).status, 429)
+    assert.equal((await login(PASSWORD, from('203.0.113.9'))).status, 204)
   })
+})
+
+test('IPv6 conta por /64; IPv4 mapeado continua por endereço', async () => {
+  await withWeb(async ({ login }) => {
+    const prefix = ['2001:db8:1:2::1', '2001:db8:1:2::2', '2001:0DB8:0001:0002:ffff::1', '2001:db8:1:2:a:b:c:d', '2001:db8:1:2::5']
+    for (const ip of prefix) assert.equal((await login('errada', from(ip))).status, 401, ip)
+    assert.equal((await login(PASSWORD, from('2001:db8:1:2::99'))).status, 429)
+    assert.equal((await login(PASSWORD, from('2001:db8:1:3::1'))).status, 204)
+    for (let i = 0; i < 5; i++) assert.equal((await login('errada', from('::ffff:192.0.2.1'))).status, 401)
+    assert.equal((await login(PASSWORD, from('::ffff:192.0.2.2'))).status, 204)
+  })
+})
+
+test('fila de login cheia devolve 429 sem contar o visitante', async () => {
+  let full = true
+  const loginQueue = { full: () => full, run: (work) => work() }
+  await withWeb(async ({ login }) => {
+    for (let i = 0; i < 8; i++) assert.equal((await login('errada', from('203.0.113.1'))).status, 429)
+    full = false
+    assert.equal((await login(PASSWORD, from('203.0.113.1'))).status, 204)
+  }, { loginQueue })
+})
+
+test('só 2 senhas são conferidas por vez, com 20 na espera', async () => {
+  const queue = createQueue()
+  let running = 0
+  let peak = 0
+  const gates = []
+  const work = async () => {
+    peak = Math.max(peak, ++running)
+    await new Promise((resolve) => gates.push(resolve))
+    running--
+  }
+  const jobs = []
+  while (!queue.full()) jobs.push(queue.run(work))
+  assert.equal(jobs.length, 22)
+  while (gates.length) {
+    gates.shift()()
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  await Promise.all(jobs)
+  assert.equal(peak, 2)
+  assert.equal(queue.full(), false)
 })
 
 test('escrita vinda de outro site é recusada', async () => {

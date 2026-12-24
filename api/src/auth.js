@@ -1,5 +1,6 @@
 // The web app's single account: password, sessions and login rate limit.
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { isIPv6 } from 'node:net'
 import { promisify } from 'node:util'
 
 export const SESSION_SECONDS = 30 * 24 * 3600
@@ -7,8 +8,7 @@ export const MIN_PASSWORD = 12
 export const MAX_PASSWORD = 200
 
 const WINDOW_MS = 15 * 60 * 1000
-const PER_IP = 5
-const GLOBAL = 50
+const PER_VISITOR = 5
 // 32 MiB per hash (OWASP's N=2^15, r=8, p=3), within the container's 256 MiB.
 const SCRYPT = { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }
 const derive = promisify(scrypt)
@@ -46,28 +46,51 @@ export const sessionEmail = (db, token, now) =>
 
 export const closeSession = (db, token) => db.prepare('DELETE FROM sessions WHERE tokenHash = ?').run(sha(token))
 
+// An IPv6 visitor usually holds a whole /64, so that is what gets counted.
+function visitorKey(ip) {
+  if (!isIPv6(ip) || ip.includes('.')) return ip // IPv4, also when mapped into IPv6
+  const [head, tail = []] = ip.split('%')[0].split('::').map((part) => (part ? part.split(':') : []))
+  const groups = [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail]
+  return groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(':')
+}
+
 /**
  * Counts an attempt before the password is checked, so parallel guesses cannot
  * slip through. Returns null when blocked, else a function to call on success.
+ * No cap across visitors: it would let strangers lock the owner out.
  * ponytail: in memory with one shared fixed window; a restart clears it.
  */
 export function createLimiter(now) {
-  const byIp = new Map()
-  let total = 0
+  const attempts = new Map()
   let resetAt = 0
   return (ip) => {
     if (now() >= resetAt) {
-      byIp.clear()
-      total = 0
+      attempts.clear()
       resetAt = now() + WINDOW_MS
     }
-    const count = byIp.get(ip) ?? 0
-    if (total >= GLOBAL || count >= PER_IP) return null
-    byIp.set(ip, count + 1)
-    total++
-    return () => {
-      byIp.delete(ip)
-      total--
-    }
+    const key = visitorKey(ip)
+    const count = attempts.get(key) ?? 0
+    if (count >= PER_VISITOR) return null
+    attempts.set(key, count + 1)
+    return () => attempts.delete(key)
+  }
+}
+
+/** Bounds the CPU and memory of password checks: each scrypt takes 32 MiB. */
+export function createQueue(running = 2, waiting = 20) {
+  let active = 0
+  const queue = []
+  return {
+    full: () => active >= running && queue.length >= waiting,
+    async run(work) {
+      if (active < running) active++
+      else await new Promise((resolve) => queue.push(resolve)) // inherits the finished job's slot
+      try {
+        return await work()
+      } finally {
+        if (queue.length) queue.shift()()
+        else active--
+      }
+    },
   }
 }

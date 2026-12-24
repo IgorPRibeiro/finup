@@ -140,7 +140,7 @@ type Changes = {
 - Senha com `scrypt` (`node:crypto`). Token aleatório de 32 bytes no cookie, só o hash no banco, validade de 30 dias.
 - Cookie `__Host-finup`: `HttpOnly; Secure; SameSite=Strict; Path=/`. Só com `INSECURE_COOKIES=1` (desenvolvimento) vira `finup`, sem `Secure`, porque o WebKit recusa `Secure` em `http://localhost`.
 - `SameSite` não basta em `*.sslip.io` (subdomínios de terceiros podem contar como o mesmo site). Por isso toda escrita exige `Content-Type: application/json` e recusa `Sec-Fetch-Site` diferente de `same-origin`.
-- Limite de tentativas de login em 15 minutos: 5 por visitante (`x-real-ip`, que a Vercel envia) e 50 no total, em memória. Senha de 12 a 200 caracteres.
+- Limite de tentativas de login em 15 minutos: 5 por visitante (`x-real-ip`, que a Vercel envia; IPv6 agrupado por /64), em memória, sem teto global, para que estranhos não bloqueiem o dono. No máximo 2 senhas conferidas ao mesmo tempo, com 20 na espera; fila cheia dá 429. Senha de 12 a 200 caracteres.
 
 ### Fases
 

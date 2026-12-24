@@ -4,7 +4,7 @@ import { mp4DurationSeconds } from './mp4.js'
 import * as openrouter from './openrouter.js'
 import { backupDatabase } from './backup.js'
 import { applyChanges, DB_PATH, InvalidChange, openDatabase, readState, TooLarge } from './db.js'
-import { closeSession, createLimiter, MAX_PASSWORD, openSession, SESSION_SECONDS, sessionEmail } from './auth.js'
+import { closeSession, createLimiter, createQueue, MAX_PASSWORD, openSession, SESSION_SECONDS, sessionEmail } from './auth.js'
 
 export const MAX_AUDIO_SECONDS = 15
 const MAX_BODY_BYTES = 1_000_000 // 15 s of AAC is ~150 KB
@@ -36,7 +36,7 @@ async function readBody(req, max = MAX_BODY_BYTES) {
 }
 
 // The web app's routes: cookie session, never the iOS bearer token.
-function createWebRoutes({ db, insecureCookies, originSecret, now }) {
+function createWebRoutes({ db, insecureCookies, originSecret, loginQueue, now }) {
   const cookieName = insecureCookies ? 'finup' : '__Host-finup'
   const cookie = (value, maxAge) =>
     `${cookieName}=${value}; HttpOnly; ${insecureCookies ? '' : 'Secure; '}SameSite=Strict; Path=/; Max-Age=${maxAge}`
@@ -48,8 +48,9 @@ function createWebRoutes({ db, insecureCookies, originSecret, now }) {
   // Vercel adds the secret; without it the request did not come through the site.
   const fromSite = (req) =>
     insecureCookies || (expected !== null && timingSafeEqual(sha(req.headers['x-origin-secret'] ?? ''), expected))
-  // Set by Vercel to the visitor's address, so only trusted after fromSite. X-Forwarded-For ends in Vercel's.
-  const clientIp = (req) => req.headers['x-real-ip'] || req.socket.remoteAddress
+  // Set by Vercel to the visitor's address, so only read after fromSite checked the secret.
+  // Never X-Forwarded-For: behind Vercel it ends in Vercel's address.
+  const clientIp = (req) => (!insecureCookies && req.headers['x-real-ip']) || req.socket.remoteAddress
   const noContent = (res, setCookie) => {
     res.writeHead(204, { 'Set-Cookie': setCookie, 'Cache-Control': 'no-store' })
     res.end()
@@ -84,10 +85,12 @@ function createWebRoutes({ db, insecureCookies, originSecret, now }) {
       const body = await readBody(req, MAX_LOGIN_BYTES)
       const { email, password } = (body && parse(body)) || {}
       if (typeof email !== 'string' || typeof password !== 'string') return json(res, 400, { error: 'invalid_request' })
+      // Refused before counting, so a flood cannot grow the limiter without bound.
+      if (loginQueue.full()) return json(res, 429, { error: 'too_many_attempts' })
       // Counted only for well-formed attempts, and before the password is checked.
       const succeeded = attempt(clientIp(req))
       if (!succeeded) return json(res, 429, { error: 'too_many_attempts' })
-      const token = password.length <= MAX_PASSWORD && (await openSession(db, email, password, now()))
+      const token = password.length <= MAX_PASSWORD && (await loginQueue.run(() => openSession(db, email, password, now())))
       if (!token) return json(res, 401, { error: 'invalid_credentials' })
       succeeded()
       return noContent(res, cookie(token, SESSION_SECONDS))
@@ -125,10 +128,11 @@ export function createApp({
   db = openDatabase(':memory:'),
   insecureCookies = false,
   originSecret,
+  loginQueue = createQueue(),
   now = Date.now,
 }) {
   const expected = sha(`Bearer ${token}`)
-  const web = createWebRoutes({ db, insecureCookies, originSecret, now })
+  const web = createWebRoutes({ db, insecureCookies, originSecret, loginQueue, now })
 
   return createServer(async (req, res) => {
     try {
