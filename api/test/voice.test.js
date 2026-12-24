@@ -77,24 +77,25 @@ test('fragmentado: duração zero ou desconhecida não passa', () => {
 
 const EMAIL = 'teste@exemplo.com'
 const PASSWORD = 'senha-sintetica-123'
+const SECRET = 'segredo-de-origem-sintetico-0123456789'
 
-async function withApp(fn) {
+async function withApp(fn, { originSecret = SECRET } = {}) {
   const db = openDatabase(':memory:')
   await createAccount(db, EMAIL, PASSWORD)
   const calls = []
   const server = createApp({
-    token: 'secret', db,
+    token: 'secret', db, originSecret,
     transcribe: async () => (calls.push(1), 'gastei 15 reais'),
     extractEntry: async () => ({ kind: 'expense', amount: 15, description: 'Padaria', date: '2026-01-15' }),
   }).listen(0)
   await new Promise((resolve) => server.once('listening', resolve))
   const url = `http://127.0.0.1:${server.address().port}`
   const login = await fetch(`${url}/v1/session`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Origin-Secret': originSecret }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
   })
   const cookie = login.headers.get('set-cookie').split(';')[0]
   const voice = (headers, body = recording(3)) =>
-    fetch(`${url}/v1/voice-entries`, { method: 'POST', body, headers: { 'Content-Type': 'audio/mp4;codecs=mp4a.40.2', ...headers } })
+    fetch(`${url}/v1/voice-entries`, { method: 'POST', body, headers: { 'Content-Type': 'audio/mp4;codecs=mp4a.40.2', 'X-Origin-Secret': originSecret, ...headers } })
   try {
     await fn({ voice, cookie, calls, url })
   } finally {
@@ -128,11 +129,20 @@ test('voz sem sessão válida dá 401; Bearer errado não cai no cookie', async 
     assert.equal((await voice(same)).status, 401)
     assert.equal((await voice({ Cookie: '__Host-finup=inventado', ...same })).status, 401)
     assert.equal((await voice({ Cookie: cookie, Authorization: 'Bearer errado', ...same })).status, 401)
-    await fetch(`${url}/v1/session`, { method: 'DELETE', headers: { Cookie: cookie, 'Content-Type': 'application/json' } })
+    await fetch(`${url}/v1/session`, { method: 'DELETE', headers: { Cookie: cookie, 'Content-Type': 'application/json', 'X-Origin-Secret': SECRET } })
     assert.equal((await voice({ Cookie: cookie, ...same })).status, 401)
     assert.equal(calls.length, 0)
     // O app iOS segue só com o Bearer, sem Sec-Fetch-Site.
     assert.equal((await voice({ Authorization: 'Bearer secret' })).status, 200)
+  })
+})
+
+test('voz por cookie exige o segredo de origem; com Bearer não', async () => {
+  await withApp(async ({ voice, cookie, calls }) => {
+    const response = await voice({ Cookie: cookie, ...same, 'X-Origin-Secret': '' })
+    assert.equal(response.status, 403)
+    assert.equal(calls.length, 0)
+    assert.equal((await voice({ Authorization: 'Bearer secret', 'X-Origin-Secret': '' })).status, 200)
   })
 })
 

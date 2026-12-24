@@ -26,7 +26,8 @@ async function call(path, body) {
     body: JSON.stringify({ ...body, provider: PROVIDER }),
     signal: AbortSignal.timeout(20_000),
   })
-  if (!response.ok) throw new Error(`OpenRouter ${path} ${response.status}: ${await response.text()}`)
+  // The body stays out: it can repeat what was said.
+  if (!response.ok) throw Object.assign(new Error(`OpenRouter ${path} ${response.status}`), { status: response.status })
   return response.json()
 }
 
