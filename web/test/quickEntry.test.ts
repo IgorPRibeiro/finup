@@ -34,6 +34,29 @@ test('lançamento por texto: valor, tipo, categoria e nome', () => {
   assert.deepEqual(quickEntry('99 reais na padaria', categories), { cents: -9_900, categoryId: 'alim', name: 'Padaria' })
 })
 
+const cents = (text: string) => {
+  const entry = quickEntry(text, categories)
+  return entry && ('ambiguous' in entry ? 'ambiguous' : entry.cents)
+}
+
+test('o valor é o número ligado a dinheiro, não o primeiro da frase', () => {
+  const cases: [string, number][] = [
+    ['comprei 2 cafés por 15 reais', -1_500], ['paguei 3 cervejas R$ 42,50 no bar', -4_250],
+    ['dia 10 paguei 200 reais de luz', -20_000], ['gastei 2 reais em 3 balas', -200], ['paguei 1 real', -100],
+    ['2 pizzas, 80 contos', -8_000], ['1 conto no dia 5', -100], ['r$30 em 2 ingressos', -3_000],
+    ['dia 5 recebi 3 mil de salário', 300_000], ['R$ 2 mil no dia 10', -200_000], ['R$ 15 reais 2 cafés', -1_500],
+  ]
+  for (const [text, expected] of cases) assert.equal(cents(text), expected, text)
+  assert.deepEqual(quickEntry('dia 10 paguei 200 reais de luz', categories), { cents: -20_000, categoryId: 'contas', name: 'Luz' })
+})
+
+test('mais de um número possível não é adivinhado', () => {
+  for (const text of ['comprei 2 cafés por 15', 'dia 10 paguei 200 de luz', '10 reais de uber e 20 reais de café', 'paguei 45 dia 10/11', 'gastei 3 realmente 4']) {
+    assert.deepEqual(quickEntry(text, categories), { ambiguous: true }, text)
+  }
+  assert.equal(cents('gastei 45 no uber'), -4_500)
+})
+
 test('sem valor (ou zero) devolve null', () => {
   for (const text of ['gastei no mercado', 'gastei 0 reais', '']) assert.equal(quickEntry(text, categories), null, text)
 })

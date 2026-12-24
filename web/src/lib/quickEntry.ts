@@ -43,12 +43,25 @@ export function guess(text: string, kind: 'gasto' | 'receita', categories: Categ
   return RULES.find(([id, regex]) => regex.test(lower) && fits(id))?.[0] ?? 'outros'
 }
 
-/** "gastei 45 reais de Uber". `cents` com sinal; `null` sem valor. */
-export function quickEntry(text: string, categories: Category[]): { cents: number; categoryId: string; name: string } | null {
-  const match = /(\d[\d.]*(?:,\d{1,2})?)\s*(mil\b)?/i.exec(text)
-  const value = match && parseCents(match[1].replace(/\.+$/, ''))
+// Grupo 1: "R$"; grupo 2: o número; grupo 3: "mil"; grupo 4: "reais", "conto"…
+const NUMBER = /(r\$\s*)?(\d+(?:[.,]\d+)*)(\s*mil(?!\p{L}))?(\s*(?:reais|real|contos?)(?!\p{L}))?/giu
+
+export type QuickEntry = { cents: number; categoryId: string; name: string }
+
+/**
+ * "gastei 45 reais de Uber". `cents` com sinal. O valor é o número ligado a
+ * dinheiro; sem nenhum, o único número da frase. `null` sem valor; `ambiguous`
+ * quando há mais de um candidato, para a tela pedir que reescreva.
+ */
+export function quickEntry(text: string, categories: Category[]): QuickEntry | { ambiguous: true } | null {
+  const numbers = [...text.matchAll(NUMBER)]
+  const money = numbers.filter((m) => m[1] || m[3] || m[4])
+  const candidates = money.length ? money : numbers
+  if (candidates.length > 1) return { ambiguous: true }
+  const [match] = candidates
+  const value = match && parseCents(match[2])
   if (!match || !value) return null
-  const cents = value * (match[2] ? 1000 : 1)
+  const cents = value * (match[3] ? 1000 : 1)
   if (!Number.isSafeInteger(cents)) return null
   const kind = /receb|ganh|adicion|entrou|sal[aá]rio|deposit/i.test(text) ? 'receita' : 'gasto'
   // Sem o valor, para "99 reais" não virar transporte.
