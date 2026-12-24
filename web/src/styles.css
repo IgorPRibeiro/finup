@@ -141,7 +141,7 @@ input::placeholder { color: #b8b8bf; opacity: 1; }
 }
 .select-list.inline { position: static; margin-top: 6px; max-height: 204px; min-width: 0; box-shadow: none; }
 .select-option { min-height: 44px; border-radius: 12px; padding: 0 10px 0 6px; font-weight: 500; }
-.select-option:hover { background: #3a3a3c; filter: none; }
+.select-option:is(:hover, :focus) { background: #3a3a3c; filter: none; }
 .select-option:focus-visible { outline-offset: -3px; }
 .select-option[aria-selected='true'] { background: rgba(255, 255, 255, 0.14); }
 .select-option:not([aria-selected='true']) .select-check { visibility: hidden; }
