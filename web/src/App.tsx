@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { CursorLight } from './components/CursorLight.tsx'
-import { Dialog } from './components/Dialog.tsx'
+import { NewTransaction } from './components/NewTransaction.tsx'
+import { QuickEntry } from './components/QuickEntry.tsx'
 import { Sidebar } from './components/Sidebar.tsx'
 import { Toast } from './components/Toast.tsx'
 import { heading, routeFrom } from './lib/routes.ts'
@@ -49,7 +50,8 @@ function Shell() {
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash)
   const route = routeFrom(hash)
   const { title, sub } = heading(route, new Date())
-  const [newOpen, setNewOpen] = useState(false)
+  // Decidido ao abrir: cadastrar o primeiro banco não troca o diálogo no meio.
+  const [adding, setAdding] = useState<'bank' | 'transaction' | null>(null)
   const main = useRef<HTMLElement>(null)
   const title1 = useRef<HTMLHeadingElement>(null)
   const shown = useRef(route)
@@ -67,11 +69,14 @@ function Shell() {
       {/* Sem href="#conteudo": o endereço é a navegação. */}
       <button type="button" className="skip" onClick={() => main.current?.focus()}>Pular para o conteúdo</button>
       <div className="shell">
-        <Sidebar route={route} data={data} onNew={() => setNewOpen(true)} />
+        <Sidebar route={route} data={data} onNew={() => setAdding(data.banks.length ? 'transaction' : 'bank')} />
         <main ref={main} tabIndex={-1}>
           <header>
-            <h1 ref={title1} id="titulo" tabIndex={-1}>{title}</h1>
-            <span>{sub}</span>
+            <div>
+              <h1 ref={title1} id="titulo" tabIndex={-1}>{title}</h1>
+              <span>{sub}</span>
+            </div>
+            {route === 'inicio' && <QuickEntry data={data} />}
           </header>
           {route === 'bancos' && <Manage data={data} />}
           {DevGallery && hash === '#dev' && (
@@ -81,14 +86,7 @@ function Shell() {
           )}
         </main>
       </div>
-      {newOpen && (
-        <Dialog title="Novo lançamento" onClose={() => setNewOpen(false)}>
-          <p>O lançamento manual chega na próxima etapa.</p>
-          <div className="dialog-actions">
-            <button type="button" className="secondary" onClick={() => setNewOpen(false)}>Fechar</button>
-          </div>
-        </Dialog>
-      )}
+      {adding && <NewTransaction data={data} needsBank={adding === 'bank'} onClose={() => setAdding(null)} />}
     </div>
   )
 }

@@ -1,0 +1,39 @@
+import { useState, type FormEvent } from 'react'
+import { money, todayISO } from '../lib/format.ts'
+import { quickEntry } from '../lib/quickEntry.ts'
+import type { State } from '../lib/types.ts'
+import { store } from '../store.ts'
+import { BankDialog } from './BankDialog.tsx'
+
+/** Lançamento rápido por texto: "gastei 45 reais de Uber". */
+export function QuickEntry({ data }: { data: State }) {
+  const [text, setText] = useState('')
+  const [addingBank, setAddingBank] = useState(false)
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const entry = quickEntry(text, data.categories)
+    if (!entry) return store.notify('Não encontrei o valor. Tente “gastei 45 reais de Uber”.')
+    const bank = data.banks.find((b) => b.main)
+    if (!bank) return setAddingBank(true) // o texto fica para depois do cadastro
+    void store.commit(
+      {
+        put: {
+          transactions: [{ ...entry, id: crypto.randomUUID(), date: todayISO(), bankId: bank.id, source: 'Manual', isTransfer: false, transferSetByUser: false, dedupeKey: null }],
+        },
+      },
+      `${entry.cents < 0 ? 'Gasto' : 'Receita'} de ${money(Math.abs(entry.cents))} em ${data.categories.find((c) => c.id === entry.categoryId)?.name}`,
+    )
+    setText('')
+  }
+
+  return (
+    <>
+      <form className="quick" onSubmit={submit}>
+        <input className="field" aria-label="Lançamento rápido" placeholder="Ex.: gastei 45 reais de Uber" maxLength={200} value={text} onChange={(event) => setText(event.target.value)} />
+        <button type="submit" className="secondary">Lançar</button>
+      </form>
+      {addingBank && <BankDialog data={data} onClose={() => setAddingBank(false)} />}
+    </>
+  )
+}

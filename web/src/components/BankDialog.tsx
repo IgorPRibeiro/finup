@@ -51,6 +51,7 @@ export function BankDialog({ data, bank, onClose }: { data: State; bank?: Bank; 
       onSave={save}
       remove={bank && heir ? { confirm: `Excluir ${bank.name}?${moved.length ? ` ${plural(moved.length, 'lançamento passa', 'lançamentos passam')} para ${heir.name}.` : ''}`, run: remove } : undefined}
     >
+      {!data.banks.length && <p>Cadastre o primeiro banco para começar. Ele será o principal.</p>}
       <Field label="Nome do banco" name="name" defaultValue={bank?.name} placeholder="Ex.: Banco Demo" maxLength={60} data-autofocus />
       <Choices label="Tipo" value={type} options={TYPES.map((t) => [t, t])} onChange={setType} />
       <Field label="Saldo inicial (R$)" name="initial" defaultValue={amountText(bank?.initialCents ?? 0)} placeholder="0,00" inputMode="decimal" />
