@@ -7,6 +7,7 @@ import { Toast } from './components/Toast.tsx'
 import { todayISO } from './lib/format.ts'
 import { heading, routeFrom } from './lib/routes.ts'
 import { store, useStore } from './store.ts'
+import { Home } from './views/Home.tsx'
 import { Ledger, type LedgerFilters } from './views/Ledger.tsx'
 import { Login } from './views/Login.tsx'
 import { Manage } from './views/Manage.tsx'
@@ -58,6 +59,10 @@ function Shell() {
   const [adding, setAdding] = useState<'bank' | 'transaction' | null>(null)
   // Ficam aqui para sobreviver à troca de tela.
   const [filters, setFilters] = useState(() => allOf(todayISO().slice(0, 7)))
+  const openLedger = (month: string, patch?: Partial<LedgerFilters>) => {
+    setFilters({ ...allOf(month), ...patch })
+    window.location.hash = 'extrato'
+  }
   const main = useRef<HTMLElement>(null)
   const title1 = useRef<HTMLHeadingElement>(null)
   const shown = useRef(route)
@@ -84,6 +89,7 @@ function Shell() {
             </div>
             {route === 'inicio' && <QuickEntry data={data} />}
           </header>
+          {route === 'inicio' && <Home data={data} onLedger={(patch) => openLedger(todayISO().slice(0, 7), patch)} />}
           {route === 'extrato' && <Ledger data={data} filters={filters} onChange={(patch) => setFilters({ ...filters, ...patch })} />}
           {route === 'bancos' && <Manage data={data} />}
           {DevGallery && hash === '#dev' && (
