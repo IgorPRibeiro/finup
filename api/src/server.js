@@ -10,6 +10,8 @@ const MAX_BODY_BYTES = 1_000_000 // 15 s of AAC is ~150 KB
 const MAX_JSON_BYTES = 2 * 1024 * 1024 // same as nginx's client_max_body_size
 const MAX_LOGIN_BYTES = 10_000
 const AUDIO_TYPES = new Set(['audio/mp4', 'audio/m4a', 'audio/x-m4a'])
+// Also keeps out the literal '$ORIGIN_SECRET' that Vercel sends when the variable is missing.
+const MIN_ORIGIN_SECRET = 32
 
 const sha = (value) => createHash('sha256').update(value).digest()
 const json = (res, status, body) => {
@@ -33,7 +35,7 @@ async function readBody(req, max = MAX_BODY_BYTES) {
 }
 
 // The web app's routes: cookie session, never the iOS bearer token.
-function createWebRoutes({ db, insecureCookies, now }) {
+function createWebRoutes({ db, insecureCookies, originSecret, now }) {
   const cookieName = insecureCookies ? 'finup' : '__Host-finup'
   const cookie = (value, maxAge) =>
     `${cookieName}=${value}; HttpOnly; ${insecureCookies ? '' : 'Secure; '}SameSite=Strict; Path=/; Max-Age=${maxAge}`
@@ -41,8 +43,12 @@ function createWebRoutes({ db, insecureCookies, now }) {
     (req.headers.cookie ?? '').split(';').map((pair) => pair.trim()).find((pair) => pair.startsWith(`${cookieName}=`))
       ?.slice(cookieName.length + 1) ?? ''
   const attempt = createLimiter(now)
-  // nginx appends the real client address; anything before it came from the client.
-  const clientIp = (req) => req.headers['x-forwarded-for']?.split(',').at(-1).trim() || req.socket.remoteAddress
+  const expected = originSecret?.length >= MIN_ORIGIN_SECRET ? sha(originSecret) : null
+  // Vercel adds the secret; without it the request did not come through the site.
+  const fromSite = (req) =>
+    insecureCookies || (expected !== null && timingSafeEqual(sha(req.headers['x-origin-secret'] ?? ''), expected))
+  // Set by Vercel to the visitor's address, so only trusted after fromSite. X-Forwarded-For ends in Vercel's.
+  const clientIp = (req) => req.headers['x-real-ip'] || req.socket.remoteAddress
   const noContent = (res, setCookie) => {
     res.writeHead(204, { 'Set-Cookie': setCookie, 'Cache-Control': 'no-store' })
     res.end()
@@ -57,6 +63,7 @@ function createWebRoutes({ db, insecureCookies, now }) {
   // Audio is not application/json, so here only Sec-Fetch-Site stops other sites: absent is refused.
   const denyVoice = (req) => {
     if (!sessionEmail(db, tokenOf(req), now())) return [401, 'unauthorized']
+    if (!fromSite(req)) return [403, 'forbidden']
     if (req.headers['sec-fetch-site'] !== 'same-origin') return [403, 'forbidden']
   }
 
@@ -65,6 +72,7 @@ function createWebRoutes({ db, insecureCookies, now }) {
     if (!['POST /v1/session', 'GET /v1/session', 'DELETE /v1/session', 'GET /v1/state', 'POST /v1/changes'].includes(route)) {
       return json(res, 404, { error: 'not_found' })
     }
+    if (!fromSite(req)) return json(res, 403, { error: 'forbidden' })
     if (req.method !== 'GET') {
       // SameSite is not enough on shared domains such as sslip.io.
       if ((req.headers['sec-fetch-site'] ?? 'same-origin') !== 'same-origin') return json(res, 403, { error: 'forbidden' })
@@ -115,10 +123,11 @@ export function createApp({
   extractEntry = openrouter.extractEntry,
   db = openDatabase(':memory:'),
   insecureCookies = false,
+  originSecret,
   now = Date.now,
 }) {
   const expected = sha(`Bearer ${token}`)
-  const web = createWebRoutes({ db, insecureCookies, now })
+  const web = createWebRoutes({ db, insecureCookies, originSecret, now })
 
   return createServer(async (req, res) => {
     try {
@@ -167,10 +176,11 @@ if (import.meta.main) {
     if (!process.env[name]) throw new Error(`${name} não configurado`)
   }
   const port = Number(process.env.PORT ?? 3000)
-  const app = createApp({
-    token: process.env.API_TOKEN,
-    db: openDatabase(DB_PATH),
-    insecureCookies: process.env.INSECURE_COOKIES === '1',
-  })
+  const insecureCookies = process.env.INSECURE_COOKIES === '1'
+  const originSecret = process.env.ORIGIN_SECRET
+  if (!insecureCookies && !(originSecret?.length >= MIN_ORIGIN_SECRET)) {
+    console.warn(`ORIGIN_SECRET ausente ou com menos de ${MIN_ORIGIN_SECRET} caracteres: rotas da web fechadas`)
+  }
+  const app = createApp({ token: process.env.API_TOKEN, db: openDatabase(DB_PATH), insecureCookies, originSecret })
   app.listen(port, () => console.log(`finup-api :${port}`))
 }

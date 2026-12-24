@@ -10,19 +10,20 @@ import { createAccount } from '../src/auth.js'
 
 const EMAIL = 'teste@exemplo.com'
 const PASSWORD = 'senha-sintetica-123'
+const SECRET = 'segredo-de-origem-sintetico-0123456789'
 
-async function withWeb(fn, { insecureCookies = false } = {}) {
+async function withWeb(fn, { insecureCookies = false, originSecret = SECRET } = {}) {
   const db = openDatabase(':memory:')
   await createAccount(db, EMAIL, PASSWORD)
   const clock = { time: Date.UTC(2026, 0, 1) }
-  const server = createApp({ token: 'secret', db, insecureCookies, now: () => clock.time }).listen(0)
+  const server = createApp({ token: 'secret', db, insecureCookies, originSecret, now: () => clock.time }).listen(0)
   await new Promise((resolve) => server.once('listening', resolve))
   const url = `http://127.0.0.1:${server.address().port}`
   const call = (method, path, { body, cookie, headers } = {}) =>
     fetch(url + path, {
       method,
       body: body === undefined || typeof body === 'string' ? body : JSON.stringify(body),
-      headers: { ...(method !== 'GET' && { 'Content-Type': 'application/json' }), ...(cookie && { Cookie: cookie }), ...headers },
+      headers: { 'X-Origin-Secret': SECRET, ...(method !== 'GET' && { 'Content-Type': 'application/json' }), ...(cookie && { Cookie: cookie }), ...headers },
     })
   const login = (password = PASSWORD, headers, email = EMAIL) => call('POST', '/v1/session', { body: { email, password }, headers })
   const signIn = async () => (await login()).headers.get('set-cookie').split(';')[0]
@@ -68,8 +69,9 @@ test('INSECURE_COOKIES usa o cookie de desenvolvimento', async () => {
     const cookie = (await login()).headers.get('set-cookie')
     assert.match(cookie, /^finup=/)
     assert.ok(!cookie.includes('Secure'))
-    assert.equal((await call('GET', '/v1/state', { cookie: cookie.split(';')[0] })).status, 200)
-  }, { insecureCookies: true })
+    const headers = { 'X-Origin-Secret': '' }
+    assert.equal((await call('GET', '/v1/state', { cookie: cookie.split(';')[0], headers })).status, 200)
+  }, { insecureCookies: true, originSecret: null })
 })
 
 test('senha errada, e-mail errado e corpo malformado', async () => {
@@ -117,24 +119,53 @@ test('trocar a senha encerra as sessões', async () => {
   })
 })
 
-test('limite por IP usa o último endereço de X-Forwarded-For', async () => {
+test('limite por visitante usa x-real-ip: um não bloqueia o outro', async () => {
   await withWeb(async ({ login, clock }) => {
-    // The first address is whatever the client sent; nginx appends the real one.
-    const from = (spoofed, real) => ({ 'X-Forwarded-For': `${spoofed}, ${real}` })
-    for (let i = 0; i < 5; i++) assert.equal((await login('errada', from(`10.0.0.${i}`, '203.0.113.1'))).status, 401)
-    const blocked = await login(PASSWORD, from('10.9.9.9', '203.0.113.1'))
+    // Behind Vercel, X-Forwarded-For ends in Vercel's address: the same for everyone.
+    const from = (ip) => ({ 'X-Real-IP': ip, 'X-Forwarded-For': `${ip}, 192.0.2.1` })
+    for (let i = 0; i < 5; i++) assert.equal((await login('errada', from('203.0.113.1'))).status, 401)
+    const blocked = await login(PASSWORD, from('203.0.113.1'))
     assert.equal(blocked.status, 429)
     assert.deepEqual(await blocked.json(), { error: 'too_many_attempts' })
-    assert.equal((await login(PASSWORD, from('203.0.113.1', '203.0.113.2'))).status, 204)
+    assert.equal((await login(PASSWORD, from('203.0.113.2'))).status, 204)
     clock.time += 15 * 60 * 1000
-    assert.equal((await login(PASSWORD, from('10.9.9.9', '203.0.113.1'))).status, 204)
+    assert.equal((await login(PASSWORD, from('203.0.113.1'))).status, 204)
   })
+})
+
+const webRoutes = [['POST', '/v1/session'], ['GET', '/v1/session'], ['DELETE', '/v1/session'], ['GET', '/v1/state'], ['POST', '/v1/changes']]
+
+test('sem o segredo de origem as rotas da web não respondem', async () => {
+  await withWeb(async ({ call, signIn, db }) => {
+    const cookie = await signIn()
+    for (const secret of ['', 'outro-segredo-sintetico-000000000000', `${SECRET}x`, '$ORIGIN_SECRET']) {
+      for (const [method, path] of webRoutes) {
+        const response = await call(method, path, {
+          cookie, body: method === 'GET' ? undefined : { email: EMAIL, password: PASSWORD }, headers: { 'X-Origin-Secret': secret },
+        })
+        assert.equal(response.status, 403, `${method} ${path} ${secret}`)
+        assert.deepEqual(await response.json(), { error: 'forbidden' })
+      }
+    }
+    assert.equal(db.prepare('SELECT count(*) AS n FROM sessions').get().n, 1)
+  })
+})
+
+test('segredo ausente ou curto na API fecha a web; /health segue', async () => {
+  for (const originSecret of [undefined, '', '$ORIGIN_SECRET']) {
+    await withWeb(async ({ call, login }) => {
+      for (const secret of [SECRET, originSecret ?? '']) {
+        assert.equal((await login(PASSWORD, { 'X-Origin-Secret': secret })).status, 403)
+      }
+      assert.equal((await call('GET', '/health')).status, 200)
+    }, { originSecret: originSecret ?? null })
+  }
 })
 
 test('limite global segura tentativas de muitos IPs, mesmo em paralelo', async () => {
   await withWeb(async ({ login }) => {
     const statuses = await Promise.all(
-      Array.from({ length: 60 }, (_, i) => login('errada', { 'X-Forwarded-For': `198.51.100.${i}` }).then((r) => r.status)),
+      Array.from({ length: 60 }, (_, i) => login('errada', { 'X-Real-IP': `198.51.100.${i}` }).then((r) => r.status)),
     )
     assert.equal(statuses.filter((s) => s === 401).length, 50)
     assert.equal(statuses.filter((s) => s === 429).length, 10)
