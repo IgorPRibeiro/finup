@@ -28,3 +28,17 @@ export function dayLabel(date: string, today: string): string {
 
 /** Com "+" ou "−" na frente. */
 export const signedMoney = (cents: number): string => (cents < 0 ? money(cents) : `+${money(cents)}`)
+
+export const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** Mês YYYY-MM deslocado em `delta` meses. */
+export function shiftMonth(month: string, delta: number): string {
+  const [year, m] = month.split('-').map(Number) as [number, number]
+  return new Date(Date.UTC(year, m - 1 + delta, 1)).toISOString().slice(0, 7)
+}
+
+/** Sem acento e em minúsculas, para busca. */
+export const fold = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** Do mais novo ao mais antigo; no mesmo dia, o último registrado primeiro. */
+export const newestFirst = <T extends { date: string }>(list: T[]): T[] => list.toReversed().sort((a, b) => b.date.localeCompare(a.date))

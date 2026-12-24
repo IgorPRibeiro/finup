@@ -4,13 +4,17 @@ import { NewTransaction } from './components/NewTransaction.tsx'
 import { QuickEntry } from './components/QuickEntry.tsx'
 import { Sidebar } from './components/Sidebar.tsx'
 import { Toast } from './components/Toast.tsx'
+import { todayISO } from './lib/format.ts'
 import { heading, routeFrom } from './lib/routes.ts'
 import { store, useStore } from './store.ts'
+import { Ledger, type LedgerFilters } from './views/Ledger.tsx'
 import { Login } from './views/Login.tsx'
 import { Manage } from './views/Manage.tsx'
 
 // Mostruário dos componentes em #dev, só em desenvolvimento: não entra no build.
 const DevGallery = import.meta.env.DEV ? lazy(() => import('./views/DevGallery.tsx')) : null
+
+const allOf = (month: string): LedgerFilters => ({ month, search: '', kind: '', bankId: '', categoryId: '' })
 
 const subscribeHash = (listener: () => void) => {
   window.addEventListener('hashchange', listener)
@@ -52,6 +56,8 @@ function Shell() {
   const { title, sub } = heading(route, new Date())
   // Decidido ao abrir: cadastrar o primeiro banco não troca o diálogo no meio.
   const [adding, setAdding] = useState<'bank' | 'transaction' | null>(null)
+  // Ficam aqui para sobreviver à troca de tela.
+  const [filters, setFilters] = useState(() => allOf(todayISO().slice(0, 7)))
   const main = useRef<HTMLElement>(null)
   const title1 = useRef<HTMLHeadingElement>(null)
   const shown = useRef(route)
@@ -78,6 +84,7 @@ function Shell() {
             </div>
             {route === 'inicio' && <QuickEntry data={data} />}
           </header>
+          {route === 'extrato' && <Ledger data={data} filters={filters} onChange={(patch) => setFilters({ ...filters, ...patch })} />}
           {route === 'bancos' && <Manage data={data} />}
           {DevGallery && hash === '#dev' && (
             <Suspense>
