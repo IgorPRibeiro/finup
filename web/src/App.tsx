@@ -6,6 +6,7 @@ import { Toast } from './components/Toast.tsx'
 import { heading, routeFrom } from './lib/routes.ts'
 import { store, useStore } from './store.ts'
 import { Login } from './views/Login.tsx'
+import { Manage } from './views/Manage.tsx'
 
 // Mostruário dos componentes em #dev, só em desenvolvimento: não entra no build.
 const DevGallery = import.meta.env.DEV ? lazy(() => import('./views/DevGallery.tsx')) : null
@@ -72,6 +73,7 @@ function Shell() {
             <h1 ref={title1} id="titulo" tabIndex={-1}>{title}</h1>
             <span>{sub}</span>
           </header>
+          {route === 'bancos' && <Manage data={data} />}
           {DevGallery && hash === '#dev' && (
             <Suspense>
               <DevGallery />
