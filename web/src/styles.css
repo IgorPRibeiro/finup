@@ -373,3 +373,11 @@ dt { font-size: 13px; color: var(--text-2); }
 .ring-list strong { min-width: 92px; text-align: right; font-weight: 600; }
 .ring-name { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .ring-name > :first-child { flex: 1 1 78px; min-width: 0; overflow-wrap: anywhere; }
+
+/* Limite diário */
+.limit-view { display: flex; flex-direction: column; gap: 24px; max-width: 640px; padding: 24px; }
+.limit-view .big { font-size: 24px; }
+.limit-view p { margin: 0; }
+.limit-progress { display: flex; flex-direction: column; gap: 10px; }
+.suggestion { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 20px; border-top: 1px solid #38383a; }
+.suggestion span { flex: 1 1 260px; color: #d8d8de; line-height: 1.4; }
