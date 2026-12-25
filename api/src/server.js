@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { mp4DurationSeconds } from './mp4.js'
 import * as openrouter from './openrouter.js'
-import { backupDatabase } from './backup.js'
+import { backupDatabase, lockDatabase } from './backup.js'
 import { applyChanges, DB_PATH, InvalidChange, openDatabase, readState, TooLarge } from './db.js'
 import { closeSession, createLimiter, createQueue, MAX_PASSWORD, openSession, SESSION_SECONDS, sessionEmail } from './auth.js'
 
@@ -187,8 +187,10 @@ if (import.meta.main) {
   if (!insecureCookies && !(originSecret?.length >= MIN_ORIGIN_SECRET)) {
     console.warn(`ORIGIN_SECRET ausente ou com menos de ${MIN_ORIGIN_SECRET} caracteres: rotas da web fechadas`)
   }
+  const lock = lockDatabase(DB_PATH) // fails while a restore is swapping the file
   backupDatabase(DB_PATH) // before openDatabase, which is where migrations run
   setInterval(() => backupDatabase(DB_PATH), 24 * 3600 * 1000).unref()
   const app = createApp({ token: process.env.API_TOKEN, db: openDatabase(DB_PATH), insecureCookies, originSecret })
+  app.on('close', () => lock.close()) // also keeps the connection from being collected
   app.listen(port, () => console.log(`finup-api :${port}`))
 }
