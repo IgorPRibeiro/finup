@@ -36,6 +36,8 @@ struct StatementAccount: Equatable, Sendable {
     let bankID: String?
     let branchID: String?
     let accountID: String
+    /// Credit card (`CCACCTFROM`).
+    var isCard = false
 }
 
 struct ParsedStatement: Sendable {

@@ -81,9 +81,11 @@ struct OFXStatementParser: StatementParser {
     /// `BANKACCTTO`/`CCACCTTO` inside a transfer are the other side. An
     /// unclosed aggregate (invalid OFX) yields no account and no multi-account check.
     private static func account(in text: String) throws -> StatementAccount? {
-        let accounts = (aggregates("BANKACCTFROM", in: text) + aggregates("CCACCTFROM", in: text)).compactMap { block in
-            value(for: "ACCTID", in: block).map {
-                StatementAccount(bankID: value(for: "BANKID", in: block), branchID: value(for: "BRANCHID", in: block), accountID: $0)
+        let accounts = [("BANKACCTFROM", false), ("CCACCTFROM", true)].flatMap { tag, isCard in
+            aggregates(tag, in: text).compactMap { block in
+                value(for: "ACCTID", in: block).map {
+                    StatementAccount(bankID: value(for: "BANKID", in: block), branchID: value(for: "BRANCHID", in: block), accountID: $0, isCard: isCard)
+                }
             }
         }
         guard Set(accounts.map { [$0.bankID ?? "", $0.accountID] }).count <= 1 else {

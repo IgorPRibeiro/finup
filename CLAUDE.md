@@ -9,7 +9,7 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - Sem intermediário de integração bancária. Open Finance direto não é viável sem participação regulada; usar importação OFX/CSV até existir API oficial elegível por banco.
 - Nunca apagar/recriar o store do Core Data nem mudar chaves de dedupe sem autorização.
 - Testes no simulador com dados sintéticos e bundle id separado (não misturar com dados reais).
-- Tasks no GitHub (`IgorPRibeiro/finup`): toda task nova identificada vira issue na hora, sem pedir confirmação (`gh issue create --milestone "<marco>" --label <tipo>,<área>`). Uma issue por task, título curto; corpo com **Problema**, **Abordagem** (bullets), **Pronto quando** (checklist `- [ ]`), **Pendência**/**Depende de #N** quando houver e **Arquivos**. Milestone = marco do `PLANO.md`. Labels: `bug`, `feature`, `chore` + `ios`, `api`. PR fecha a issue com `Closes #N`.
+- Tasks no GitHub (`IgorPRibeiro/finup`): toda task nova identificada vira issue na hora, sem pedir confirmação (`gh issue create --milestone "<marco>" --label <tipo>,<área>`). Uma issue por task, título curto; corpo com **Problema**, **Abordagem** (bullets), **Pronto quando** (checklist `- [ ]`), **Pendência**/**Depende de #N** quando houver e **Arquivos**. Milestone = marco do `PLANO.md`. Labels: `bug`, `feature`, `chore` + `ios`, `api`, `web`. PR fecha a issue com `Closes #N`.
 
 ## Estrutura (primeiro marco)
 
@@ -18,12 +18,15 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - `finup/Controllers/StatementImportCoordinator.swift` — fluxo: banco + conta/cartão → seletor de arquivo → revisão → salvar.
 - `finup/SceneDelegate.swift` — janela com `RootView` (SwiftUI) e o coordinator de importação.
 - `finup/Views/RootView.swift` — tema "Finup — Dark", barra flutuante Início/Extrato e menu + em Liquid Glass.
-- `finup/Views/FinanceStore.swift` — leitura (só leitura) do Core Data para as telas; recarrega em `StatementImported`.
+- `finup/Views/FinanceStore.swift` — leitura do Core Data para as telas (só grava a marcação manual de transferência); recarrega em `StatementImported`.
 - `finup/Views/HomeView.swift`, `LedgerView.swift`, `ImportHubView.swift` — Início, Extrato, Importar (dados reais).
+- `finup/Services/BankList.swift` + `finup/Views/MyBanksView.swift` — lista "Meus bancos" (UserDefaults `myBanks`) usada nos seletores de banco; "Editar bancos…" abre a tela.
 - `finup/Views/ManualEntryView.swift`, `DailyLimitView.swift` — receita/gasto manual e limite: só UI (sem persistência ainda).
 - `finup/Views/VoiceEntryView.swift` + `finup/Services/Voice/` — gravação (≤ 15 s), envio à finup-api, revisão editável e gravação no Core Data; URL/token no Keychain (tela "Configurar API").
-- `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo).
-- `api/` — finup-api (Node 26, sem deps): transcrição por voz via OpenRouter; `npm test` em `api/`. Deploy: `.github/workflows/api.yml` → VM OCI (Docker Compose atrás do nginx do host, `api/nginx.conf`). Segredos só no `api/.env` da VM.
+- `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo); estorno abate o gasto.
+- `finup/Services/TransferMatcher.swift` — regras de transferência própria, pagamento de fatura e estorno (no cartão, todo crédito que não é pagamento). Recalculadas a cada importação, exceto o que foi marcado à mão (`transferSetByUser`).
+- `api/` — finup-api (Node 26, sem deps): transcrição por voz via OpenRouter e dados do Finup Web em SQLite (`src/db.js`, `src/auth.js`; conta criada com `src/create-user.js`); `npm test` em `api/`. Deploy: `.github/workflows/api.yml` → VM OCI (Docker Compose atrás do nginx do host, `api/nginx.conf`). Segredos só no `api/.env` da VM.
+- `web/` — Finup Web (Vite + React + TypeScript); decisões e contrato da API em `PLANO.md` (Marco 3). Deploy: integração da Vercel com o GitHub (`web/vercel.json`), `master` = produção; `.github/workflows/web.yml` só testa. Design em `~/Documents/projects/.maestri/shared/design-web/` (não versionado).
 - `finupTests/` — XCTests (parsers, dedupe, importer, SQLite reaberto, limite mensal).
 
 ## Verificação
@@ -40,7 +43,7 @@ Scheme compartilhado `finup QA` (configuração QA: bundle `com.igorpr.finup.qa`
 
 ## Limitações conhecidas
 
-- Transferências entre contas próprias e pagamento de fatura ainda contam como entrada/saída no dashboard.
-- Dedupe por conteúdo pode confundir lançamentos idênticos sem FITID/ID.
+- Transferências entre contas próprias (par de mesmo valor, sinais opostos, contas diferentes, ≤ 2 dias; pareamento guloso) e pagamento de fatura ficam fora de receita/despesa; marcação manual no menu de contexto do Extrato. Boleto com "pagamento fatura" na descrição (ex.: conta de luz) é tratado como fatura até ser desmarcado à mão.
+- Sem FITID/ID, lançamentos idênticos no mesmo arquivo são contados por ocorrência (chave com sufixo `#n`); reimportar um arquivo editado com menos repetições não remove nada.
 - Mês do extrato é inferido pelas datas.
-- OFX rejeita moeda diferente de BRL; datas exibidas em UTC.
+- OFX rejeita moeda diferente de BRL. Datas são dias civis guardados à meia-noite UTC e exibidas em UTC (corretas); "hoje" e lançamentos manuais/por voz usam o dia civil local (`FinanceStore.today`).

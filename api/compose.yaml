@@ -5,6 +5,20 @@ services:
     init: true
     restart: unless-stopped
     env_file: .env
+    volumes:
+      - data:/data
     ports:
       - "127.0.0.1:3000:3000"
     mem_limit: 256m
+    pids_limit: 100
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # Only the data volume and /tmp are writable.
+    read_only: true
+    tmpfs: [/tmp]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  data:

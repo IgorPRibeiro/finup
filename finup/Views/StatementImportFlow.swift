@@ -23,8 +23,9 @@ final class StatementImportFlow {
     }
 
     private(set) var phase: Phase
-    var bankName = ""
-    var accountLabel = ""
+    var bankName = "" { didSet { markKnownCard() } }
+    var accountLabel = "" { didSet { markKnownCard() } }
+    var isCard = false
     private(set) var knownAccounts: [KnownAccount] = []
     /// Account declared by the OFX file (CSV has none).
     private(set) var fileAccount: StatementAccount?
@@ -77,6 +78,24 @@ final class StatementImportFlow {
         formProblem == nil && !trimmedBank.isEmpty && !trimmedAccount.isEmpty
     }
 
+    static let suggestedBanks = ["Nubank", "Itaú", "Bradesco", "Banco do Brasil", "Caixa", "Santander", "Inter", "C6"]
+
+    /// Imported banks plus suggestions. The imported spelling wins over a
+    /// suggestion that differs only by case/accents: it is part of the dedupe key.
+    static func bankOptions(known: [String]) -> [String] {
+        var result: [String] = []
+        for name in known + suggestedBanks
+        where !result.contains(where: { $0.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) {
+            result.append(name)
+        }
+        return result.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// The user's list ("Voz" entries are not an imported bank).
+    var bankOptions: [String] {
+        BankList.shared.banks(known: knownAccounts.map(\.bankName).filter { $0 != VoiceBatchConstants.bankName })
+    }
+
     /// A bank already imported under a different spelling ("nubank" vs
     /// "Nubank"): offered, never applied silently.
     var knownBankSpelling: String? {
@@ -96,10 +115,17 @@ final class StatementImportFlow {
     func use(_ account: KnownAccount) {
         bankName = account.bankName
         accountLabel = account.accountLabel ?? ""
+        isCard = account.isCard || fileAccount?.isCard == true
     }
 
     func isSelected(_ account: KnownAccount) -> Bool {
         account.bankName == trimmedBank && (account.accountLabel ?? "") == trimmedAccount
+    }
+
+    /// Typing a known card must not silently clear the flag of the whole
+    /// account on import; the toggle can still be turned off afterwards.
+    private func markKnownCard() {
+        if knownAccounts.contains(where: { $0.isCard && isSelected($0) }) { isCard = true }
     }
 
     /// The account typed does not mention the file's account number.
@@ -118,9 +144,9 @@ final class StatementImportFlow {
 
     func review() {
         guard canContinue, let fileURL else { return }
-        let bank = trimmedBank, account = trimmedAccount
+        let bank = trimmedBank, account = trimmedAccount, isCard = isCard
         run(from: .reading) { flow in
-            let preview = try await flow.importer.preview(fileURL: fileURL, bankName: bank, accountLabel: account, progress: flow.progress)
+            let preview = try await flow.importer.preview(fileURL: fileURL, bankName: bank, accountLabel: account, isCard: isCard, progress: flow.progress)
             flow.phase = .review(preview)
         }
     }
@@ -129,6 +155,7 @@ final class StatementImportFlow {
         run(from: .saving(0)) { flow in
             let count = try await flow.importer.commit(preview, progress: flow.progress)
             NotificationCenter.default.post(name: .init("StatementImported"), object: nil)
+            if count > 0 { BankList.shared.imported(preview.bankName) }
             flow.phase = .done(count)
         }
     }
@@ -159,6 +186,7 @@ final class StatementImportFlow {
                 .sorted { ($0.bankName, $0.accountLabel ?? "") < ($1.bankName, $1.accountLabel ?? "") }
             let probe = try await flow.importer.preview(fileURL: fileURL, bankName: "", accountLabel: nil, progress: flow.progress)
             flow.fileAccount = probe.sourceAccount
+            flow.isCard = probe.sourceAccount?.isCard ?? false
             flow.phase = .form
         }
     }

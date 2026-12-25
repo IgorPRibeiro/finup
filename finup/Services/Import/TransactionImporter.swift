@@ -21,6 +21,7 @@ enum ImportStage: Equatable, Sendable {
 struct KnownAccount: Hashable, Sendable {
     let bankName: String
     let accountLabel: String?
+    var isCard = false
 }
 
 /// Imports a bank statement for a single month into the local Core Data
@@ -51,6 +52,7 @@ final class TransactionImporter: @unchecked Sendable {
         accountLabel: String?,
         month: DateInterval? = nil,
         expectedNetTotal: Decimal? = nil,
+        isCard: Bool? = nil,
         progress: @escaping Progress = { _ in }
     ) async throws -> ImportPreview {
         guard let kind = StatementFileKind.detect(fromFileExtension: fileURL.pathExtension) else {
@@ -59,7 +61,7 @@ final class TransactionImporter: @unchecked Sendable {
         progress(.reading)
         let data = try await Self.read(fileURL)
         return try await preview(data: data, parser: kind.makeParser(), bankName: bankName, accountLabel: accountLabel,
-                                 month: month, expectedNetTotal: expectedNetTotal, progress: progress)
+                                 month: month, expectedNetTotal: expectedNetTotal, isCard: isCard, progress: progress)
     }
 
     /// - Parameters:
@@ -74,6 +76,7 @@ final class TransactionImporter: @unchecked Sendable {
     ///     (statements are expected to already cover a single month).
     ///   - expectedNetTotal: optional total taken from the original
     ///     statement, used to check the import against the source.
+    ///   - isCard: credit card account; `nil` takes what the file says.
     @concurrent
     func preview(
         data: Data,
@@ -82,6 +85,7 @@ final class TransactionImporter: @unchecked Sendable {
         accountLabel: String?,
         month: DateInterval? = nil,
         expectedNetTotal: Decimal? = nil,
+        isCard: Bool? = nil,
         progress: @escaping Progress = { _ in }
     ) async throws -> ImportPreview {
         try requireStore()
@@ -109,12 +113,20 @@ final class TransactionImporter: @unchecked Sendable {
         }
 
         var seenInFile = Set<String>()
-        var uniqueInFile: [(transaction: ParsedTransaction, keys: Keys)] = []
+        var occurrences: [String: Int] = [:]
+        var uniqueInFile: [(transaction: ParsedTransaction, keys: Keys, occurrence: Int)] = []
         var duplicates: [ParsedTransaction] = []
         for transaction in inRange {
-            let keys = Self.keys(for: transaction, bankName: bankName, accountLabel: accountLabel)
+            var occurrence = 1
+            var keys = Self.keys(for: transaction, bankName: bankName, accountLabel: accountLabel)
+            // Without an external id, identical rows are legitimate repeats: count them.
+            if keys.key.hasPrefix("hash:") {
+                occurrence = occurrences[keys.key, default: 0] + 1
+                occurrences[keys.key] = occurrence
+                if occurrence > 1 { keys = Self.keys(for: transaction, bankName: bankName, accountLabel: accountLabel, occurrence: occurrence) }
+            }
             if seenInFile.insert(keys.key).inserted {
-                uniqueInFile.append((transaction, keys))
+                uniqueInFile.append((transaction, keys, occurrence))
             } else {
                 duplicates.append(transaction)
             }
@@ -123,11 +135,13 @@ final class TransactionImporter: @unchecked Sendable {
         progress(.checkingDuplicates)
         let existingKeys = try await existingDedupeKeys(matching: Set(uniqueInFile.flatMap(\.keys.all)))
         var transactionsToImport: [ParsedTransaction] = []
-        for (transaction, keys) in uniqueInFile {
+        var importOccurrences: [Int] = []
+        for (transaction, keys, occurrence) in uniqueInFile {
             if keys.all.contains(where: existingKeys.contains) {
                 duplicates.append(transaction)
             } else {
                 transactionsToImport.append(transaction)
+                importOccurrences.append(occurrence)
             }
         }
 
@@ -137,9 +151,11 @@ final class TransactionImporter: @unchecked Sendable {
             sourceAccount: statement.account,
             month: month,
             transactionsToImport: transactionsToImport,
+            occurrences: importOccurrences,
             duplicatesSkipped: duplicates,
             outOfRangeSkipped: outOfRange,
-            expectedNetTotal: expectedNetTotal
+            expectedNetTotal: expectedNetTotal,
+            isCard: isCard ?? statement.account?.isCard ?? false
         )
     }
 
@@ -148,8 +164,11 @@ final class TransactionImporter: @unchecked Sendable {
     @discardableResult
     @concurrent
     func commit(_ preview: ImportPreview, batchID: UUID = UUID(), progress: @escaping Progress = { _ in }) async throws -> Int {
-        let rows = preview.transactionsToImport.map {
-            (transaction: $0, keys: Self.keys(for: $0, bankName: preview.bankName, accountLabel: preview.accountLabel))
+        // The occurrence of each row comes from the preview: recomputing it here would lose the file context.
+        let rows = preview.transactionsToImport.enumerated().map { index, transaction in
+            let occurrence = preview.occurrences.indices.contains(index) ? preview.occurrences[index] : 1
+            return (transaction: transaction,
+                    keys: Self.keys(for: transaction, bankName: preview.bankName, accountLabel: preview.accountLabel, occurrence: occurrence))
         }
         guard !rows.isEmpty else { return 0 }
         try requireStore()
@@ -182,9 +201,37 @@ final class TransactionImporter: @unchecked Sendable {
                 entity.createdAt = Date()
                 count += 1
             }
+            // Before the only save, so the import stays atomic.
+            if count > 0 { try Self.reclassify(after: preview, in: writer) }
             try writer.save()
             progress(.saving(1))
             return count
+        }
+    }
+
+    /// Applies the card flag to the whole account and recomputes transfers and
+    /// card-bill payments from scratch (an earlier mark may stop making sense
+    /// once the other side is imported). Manual choices are left alone.
+    /// ponytail: scans the whole store on every import; if it gets slow,
+    /// limit it to a date window around the imported rows.
+    private static func reclassify(after preview: ImportPreview, in context: NSManagedObjectContext) throws {
+        let request = NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")
+        // `!=` alone would drop rows without a batch id.
+        request.predicate = NSPredicate(format: "importBatchID == nil OR importBatchID != %@", VoiceBatchConstants.batchID as NSUUID)
+        request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: true), NSSortDescriptor(key: "createdAt", ascending: true)]
+        let rows = try context.fetch(request)
+        for row in rows where row.bankName == preview.bankName && row.accountLabel == preview.accountLabel && row.isCard != preview.isCard {
+            row.isCard = preview.isCard
+        }
+        let automatic = rows.filter { !$0.transferSetByUser }
+        let ids = TransferMatcher.transferIDs(automatic.compactMap { row -> TransferMatcher.Candidate<NSManagedObjectID>? in
+            guard let date = row.date, let amount = row.amount?.decimalValue else { return nil }
+            return .init(id: row.objectID, date: date, amount: amount,
+                         source: (row.bankName ?? "") + "|" + (row.accountLabel ?? ""),
+                         description: row.transactionDescription ?? "", isCard: row.isCard)
+        })
+        for row in automatic where row.isTransfer != ids.contains(row.objectID) {
+            row.isTransfer = ids.contains(row.objectID)
         }
     }
 
@@ -194,11 +241,20 @@ final class TransactionImporter: @unchecked Sendable {
         return try await context.perform {
             let request = NSFetchRequest<NSDictionary>(entityName: "ImportedTransaction")
             request.resultType = .dictionaryResultType
-            request.propertiesToFetch = ["bankName", "accountLabel"]
+            request.propertiesToFetch = ["bankName", "accountLabel", "isCard"]
             request.returnsDistinctResults = true
-            return try context.fetch(request).compactMap { row in
-                (row["bankName"] as? String).map { KnownAccount(bankName: $0, accountLabel: row["accountLabel"] as? String) }
+            var accounts: [KnownAccount] = []
+            for row in try context.fetch(request) {
+                guard let bank = row["bankName"] as? String else { continue }
+                let label = row["accountLabel"] as? String
+                let isCard = row["isCard"] as? Bool ?? false
+                if let index = accounts.firstIndex(where: { $0.bankName == bank && $0.accountLabel == label }) {
+                    accounts[index].isCard = accounts[index].isCard || isCard
+                } else {
+                    accounts.append(KnownAccount(bankName: bank, accountLabel: label, isCard: isCard))
+                }
             }
+            return accounts
         }
     }
 
@@ -236,15 +292,15 @@ final class TransactionImporter: @unchecked Sendable {
         var all: [String] { [key] + legacy }
     }
 
-    private static func keys(for transaction: ParsedTransaction, bankName: String, accountLabel: String?) -> Keys {
+    private static func keys(for transaction: ParsedTransaction, bankName: String, accountLabel: String?, occurrence: Int = 1) -> Keys {
         func make(_ description: String, _ date: Date) -> String {
             DedupeKey.make(bankName: bankName, accountLabel: accountLabel, date: date, amount: transaction.amount,
                            description: description, externalIdentifier: transaction.externalIdentifier)
         }
-        let key = make(transaction.description, transaction.date)
+        let key = DedupeKey.occurrence(make(transaction.description, transaction.date), occurrence)
         let legacy = [
-            DedupeKey.legacyLatin1Description(transaction.description).map { make($0, transaction.date) },
-            DedupeKey.legacyTwoDigitYearDate(transaction.date).map { make(transaction.description, $0) },
+            DedupeKey.legacyLatin1Description(transaction.description).map { DedupeKey.occurrence(make($0, transaction.date), occurrence) },
+            DedupeKey.legacyTwoDigitYearDate(transaction.date).map { DedupeKey.occurrence(make(transaction.description, $0), occurrence) },
         ]
         return Keys(key: key, legacy: legacy.compactMap { $0 }.filter { $0 != key })
     }
