@@ -1,7 +1,7 @@
 /* Tela "Web — Entrar" do design. */
 @property --mx { syntax: '<length-percentage>'; inherits: true; initial-value: 68%; }
 @property --my { syntax: '<length-percentage>'; inherits: true; initial-value: 45%; }
-.login { position: relative; min-height: 100vh; overflow: hidden; display: flex; align-items: center; transition: --mx 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), --my 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.login { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden; display: flex; align-items: center; transition: --mx 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), --my 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .login-background, .login-background > * { position: absolute; inset: 0; pointer-events: none; }
 .login-background { overflow: hidden; }
 .login-background > .login-glow { inset: auto; left: 50%; top: 50%; width: 920px; height: 920px; margin: -460px 0 0 -460px; border-radius: 50%; background: radial-gradient(closest-side, rgba(104, 150, 255, 0.1), rgba(104, 150, 255, 0.04) 45%, rgba(104, 150, 255, 0) 100%); transform: translate(240px, 40px); }
@@ -14,7 +14,7 @@
 .login-tint { background: radial-gradient(ellipse 680px 600px at 26% 50%, rgba(92, 104, 255, 0.17), rgba(92, 104, 255, 0.07) 50%, rgba(92, 104, 255, 0) 100%), linear-gradient(95deg, rgba(0, 0, 4, 0.94) 0%, rgba(0, 0, 4, 0.84) 26%, rgba(0, 0, 4, 0.52) 50%, rgba(0, 0, 4, 0.18) 72%, rgba(0, 0, 4, 0) 92%); }
 .cube-spot { background: radial-gradient(320px circle at var(--mx) var(--my), rgba(169, 209, 255, 0.07), transparent 70%); }
 
-.login main { position: relative; width: 100%; max-width: 1120px; margin: 0 auto; padding: clamp(24px, 5vw, 64px); display: flex; flex-flow: row-reverse wrap; align-items: center; justify-content: flex-end; gap: 48px clamp(48px, 7vw, 104px); }
+.login main { position: relative; width: 100%; max-width: 1120px; margin: 0 auto; padding: max(clamp(24px, 5vw, 64px), env(safe-area-inset-top)) max(clamp(24px, 5vw, 64px), env(safe-area-inset-right)) max(clamp(24px, 5vw, 64px), env(safe-area-inset-bottom)) max(clamp(24px, 5vw, 64px), env(safe-area-inset-left)); display: flex; flex-flow: row-reverse wrap; align-items: center; justify-content: flex-end; gap: 48px clamp(48px, 7vw, 104px); }
 .login-intro { flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 28px; }
 .login-intro .brand { padding: 0; font-size: 24px; }
 .login-intro .brand-mark { width: 44px; height: 44px; border-radius: 12px; font-size: 24px; }

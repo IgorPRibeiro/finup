@@ -90,6 +90,8 @@ function Shell() {
               <span>{sub}</span>
             </div>
             {route === 'inicio' && <QuickEntry data={data} />}
+            {/* No celular a barra de baixo não tem lugar para Sair. */}
+            <button type="button" className="link sign-out-top" onClick={store.signOut}>Sair</button>
           </header>
           {route === 'inicio' && <Home data={data} onLedger={(patch) => openLedger(todayISO().slice(0, 7), patch)} />}
           {route === 'extrato' && <Ledger data={data} filters={filters} onChange={(patch) => setFilters({ ...filters, ...patch })} />}
