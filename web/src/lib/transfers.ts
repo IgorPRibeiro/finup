@@ -34,7 +34,7 @@ export const isBillPayment = (description: string): boolean =>
   !has(description, ['CARTAO DEBITO']) && has(description, BILL_PAYMENT)
 
 /** Crédito no cartão que quer dizer "a fatura foi paga"; "estorno pagamento" não é. */
-const isCardPayment = (description: string): boolean =>
+export const isCardPayment = (description: string): boolean =>
   !has(description, REFUND) && (isBillPayment(description) || has(description, CARD_PAYMENT))
 
 /** Dinheiro voltando: abate o gasto. No cartão, todo crédito que não é pagamento. */
