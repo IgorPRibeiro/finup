@@ -4,13 +4,13 @@ import { Chip } from '../components/Chip.tsx'
 import { FirstBank } from '../components/FirstBank.tsx'
 import { Icon } from '../components/Icon.tsx'
 import { dayLabel, plural, signedMoney, todayISO } from '../lib/format.ts'
-import { importChanges, ImportError, importErrorMessage, MAX_FILE_BYTES, parseStatement, planImport } from '../lib/import/index.ts'
+import { importChanges, ImportError, importErrorMessage, MAX_FILE_BYTES, parseStatement, planImport, signsLookInverted } from '../lib/import/index.ts'
 import { cardBankIds, isRefund } from '../lib/transfers.ts'
 import type { State, Transaction } from '../lib/types.ts'
 import { store } from '../store.ts'
 
 type Statement = ReturnType<typeof parseStatement>
-type Plan = Awaited<ReturnType<typeof planImport>> & { bankId: string }
+type Plan = Awaited<ReturnType<typeof planImport>> & { bankId: string; inverted: boolean }
 
 type Props = { data: State; onImported: (month: string, bankId: string) => void }
 
@@ -24,7 +24,7 @@ export function Import({ data, onImported }: Props) {
 function rowKeys(rows: Transaction[]): string[] {
   const seen = new Map<string, number>()
   return rows.map((t) => {
-    const key = `${t.date}|${t.cents}|${t.name}`
+    const key = `${t.date}|${Math.abs(t.cents)}|${t.name}` // sem o sinal, que pode ser invertido
     seen.set(key, (seen.get(key) ?? 0) + 1)
     return `${key}|${seen.get(key)}`
   })
@@ -37,6 +37,7 @@ function Importer({ data, onImported }: Props) {
   const [categories, setCategories] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
+  const [inverted, setInverted] = useState(false)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -51,15 +52,17 @@ function Importer({ data, onImported }: Props) {
     // Durante o envio os dados já incluem as linhas: a revisão fica como estava.
     if (!statement || sending) return
     let current = true
-    void planImport(data, bank.id, statement.transactions).then((result) => current && setPlan({ ...result, bankId: bank.id }))
+    void planImport(data, bank.id, statement.transactions, inverted)
+      .then((result) => current && setPlan({ ...result, bankId: bank.id, inverted }))
     return () => void (current = false)
-  }, [statement, bank.id, data, sending])
+  }, [statement, bank.id, data, sending, inverted])
 
   function discard() {
     setStatement(null)
     setPlan(null)
     setCategories({})
     setError('')
+    setInverted(false)
   }
 
   const explain = (failure: unknown) => setError(failure instanceof ImportError ? importErrorMessage(failure) : 'Não foi possível ler o arquivo.')
@@ -79,12 +82,22 @@ function Importer({ data, onImported }: Props) {
 
   const ready = plan && plan.bankId === bank.id ? plan : null
   const keys = rowKeys(ready?.rows ?? [])
-  const rows = ready?.rows.map((row, i) => ({ ...row, categoryId: categories[keys[i]!] ?? row.categoryId })) ?? []
   const isCard = cardBankIds(data).has(bank.id)
+  const fitting = (cents: number, name: string) => {
+    const kind = cents < 0 || isRefund(cents, name, isCard) ? 'gasto' : 'receita'
+    return data.categories.filter((c) => c.kind === 'ambos' || c.kind === kind)
+  }
+  // Uma categoria escolhida antes de inverter pode não servir para o novo sinal.
+  const rows = ready?.rows.map((row, i) => {
+    const chosen = fitting(row.cents, row.name).find((c) => c.id === categories[keys[i]!])
+    return { ...row, categoryId: chosen?.id ?? row.categoryId }
+  }) ?? []
+  const suspicious = statement ? signsLookInverted(statement.transactions, isCard) : false
 
   const summary = ready
     ? `${plural(rows.length, 'lançamento novo', 'lançamentos novos')} para ${bank.name}.` +
-      (ready.duplicates > 0 ? ` ${plural(ready.duplicates, 'repetido ignorado', 'repetidos ignorados')}.` : '')
+      (ready.duplicates > 0 ? ` ${plural(ready.duplicates, 'repetido ignorado', 'repetidos ignorados')}.` : '') +
+      (ready.inverted ? ' Sinais invertidos.' : '')
     : ''
 
   // Só sai da tela depois de gravar; falhando, a revisão fica.
@@ -109,7 +122,7 @@ function Importer({ data, onImported }: Props) {
           <span id="t-banco">Para qual banco vai o extrato</span>
           <div className="chips" role="group" aria-labelledby="t-banco">
             {data.banks.map((b) => (
-              <Chip key={b.id} pressed={b.id === bank.id} disabled={sending} onClick={() => setPicked(b.id)}>{b.name}</Chip>
+              <Chip key={b.id} pressed={b.id === bank.id} disabled={sending} onClick={() => { setPicked(b.id); setInverted(false) }}>{b.name}</Chip>
             ))}
           </div>
         </div>
@@ -134,9 +147,20 @@ function Importer({ data, onImported }: Props) {
           {statement?.account?.isCard && !isCard && (
             <p className="warning">O arquivo parece ser de cartão de crédito, mas {bank.name} não está cadastrado como cartão.</p>
           )}
+          {rows.length > 0 && (suspicious || ready.inverted) && (
+            <div className="signs">
+              <p className="warning">
+                {ready.inverted
+                  ? 'Sinais invertidos no arquivo inteiro. Nada foi salvo ainda.'
+                  : 'Quase tudo veio como entrada. Num cartão, compra costuma ser saída.'}
+              </p>
+              <button type="button" className="secondary" disabled={sending} onClick={() => setInverted(!ready.inverted)}>
+                {ready.inverted ? 'Voltar ao sinal do arquivo' : 'Inverter sinais'}
+              </button>
+            </div>
+          )}
           <ul className="review">
             {rows.map((row, i) => {
-              const expense = row.cents < 0 || isRefund(row.cents, row.name, isCard)
               const key = keys[i]!
               return (
                 <li key={row.id}>
@@ -146,7 +170,7 @@ function Importer({ data, onImported }: Props) {
                   </span>
                   <div className="review-category">
                     <CategorySelect
-                      categories={data.categories.filter((c) => c.kind === 'ambos' || c.kind === (expense ? 'gasto' : 'receita'))}
+                      categories={fitting(row.cents, row.name)}
                       value={row.categoryId}
                       onChange={(id) => setCategories({ ...categories, [key]: id })}
                     />
@@ -159,7 +183,7 @@ function Importer({ data, onImported }: Props) {
           <div className="dialog-actions">
             <button type="button" className="secondary" disabled={sending} onClick={() => { discard(); input.current?.focus() }}>Descartar</button>
             {rows.length > 0 && (
-              <button type="button" className="primary" disabled={sending} onClick={confirm}>
+              <button type="button" className="primary" disabled={sending || ready.inverted !== inverted} onClick={confirm}>
                 {sending ? 'Importando…' : `Importar ${plural(rows.length, 'lançamento', 'lançamentos')}`}
               </button>
             )}

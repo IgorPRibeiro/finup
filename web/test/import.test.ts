@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { importChanges, ImportError, importErrorMessage, parseStatement, planImport } from '../src/lib/import/index.ts'
+import { importChanges, ImportError, importErrorMessage, parseStatement, planImport, signsLookInverted } from '../src/lib/import/index.ts'
 import { apply, invert } from '../src/lib/changes.ts'
 import { bank, state } from './fixtures.ts'
 
@@ -189,4 +189,43 @@ test('o que não cabe em uma chamada da API é recusado', async () => {
   assert.ok(importChanges(empty(), rows))
   fails(() => importChanges(empty(), [...rows, { ...rows[0], id: 'extra' }]), 'tooManyTransactions')
   fails(() => importChanges(empty(), rows.map((r) => ({ ...r, name: 'ã'.repeat(200) }))), 'tooManyTransactions')
+})
+
+const cardState = () => ({ ...empty(), banks: [{ ...bank('b1'), type: 'Cartão de crédito' as const }] })
+const invoice = () => csv('03/02/2026;Loja A;50,00\n04/02/2026;Loja B;20,00\n05/02/2026;Loja A;50,00\n06/02/2026;Pagamento recebido;-120,00\n07/02/2026;Estorno Loja B;-20,00').transactions
+
+test('aviso de sinal trocado: só em cartão, ignorando pagamento, estorno e zero', () => {
+  assert.equal(signsLookInverted(invoice(), true), true)
+  assert.equal(signsLookInverted(invoice(), false), false)
+  const lines = (body: string) => signsLookInverted(csv(body).transactions, true)
+  assert.equal(lines('03/02/2026;Loja;-50,00\n04/02/2026;Pagamento recebido;50,00\n05/02/2026;Estorno;10,00'), false)
+  assert.equal(lines('03/02/2026;Loja A;50,00\n04/02/2026;Loja B;-20,00'), false) // metade não é maioria
+  assert.equal(lines('03/02/2026;Loja;50,00\n04/02/2026;Zero;0,00'), true)
+  assert.equal(lines('03/02/2026;Pagamento recebido;120,00'), false)
+})
+
+test('inverter troca o sinal do arquivo inteiro e mantém a chave do valor original', async () => {
+  const state = cardState()
+  const normal = await planImport(state, 'b1', invoice())
+  const inverted = await planImport(state, 'b1', invoice(), true)
+  assert.deepEqual(inverted.rows.map((r) => r.cents), [-5_000, -2_000, -5_000, 12_000, 2_000])
+  assert.deepEqual(inverted.rows.map((r) => r.dedupeKey), normal.rows.map((r) => r.dedupeKey))
+  // Com o sinal certo, o pagamento da fatura é reconhecido.
+  const saved = importChanges(state, inverted.rows).put!.transactions!
+  assert.deepEqual(saved.map((t) => t.isTransfer), [false, false, false, true, false])
+})
+
+test('reimportar não duplica nem muda o que entrou, em qualquer ordem de inversão', async () => {
+  for (const first of [false, true]) {
+    const before = cardState()
+    const after = apply(before, importChanges(before, (await planImport(before, 'b1', invoice(), first)).rows))
+    const again = await planImport(after, 'b1', invoice(), !first)
+    assert.deepEqual([again.rows.length, again.duplicates], [0, 5])
+    assert.deepEqual(importChanges(after, again.rows), {})
+  }
+})
+
+test('CSV com a coluna title como descrição', () => {
+  const [row] = parseStatement(bytes('date,title,amount\n2026-02-03,Mercado,45.90'), 'fatura.csv', TODAY).transactions
+  assert.equal(row!.description, 'Mercado')
 })

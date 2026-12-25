@@ -400,6 +400,8 @@ dt { font-size: 13px; color: var(--text-2); }
 .drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .drop:focus-within { outline: 3px solid #fff; outline-offset: 2px; }
 .drop-title { font-size: 17px; font-weight: 600; }
+.signs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.signs p { flex: 1 1 240px; }
 .review { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .review li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid #38383a; }
 .review li .row-text { flex: 1 1 180px; }
