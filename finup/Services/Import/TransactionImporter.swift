@@ -189,7 +189,7 @@ final class TransactionImporter: @unchecked Sendable {
                 let entity = ImportedTransaction(context: writer)
                 entity.id = UUID()
                 entity.date = transaction.date
-                entity.amount = transaction.amount as NSDecimalNumber
+                entity.amount = preview.amount(of: transaction) as NSDecimalNumber
                 entity.transactionDescription = transaction.description
                 entity.bankName = preview.bankName
                 entity.accountLabel = preview.accountLabel
