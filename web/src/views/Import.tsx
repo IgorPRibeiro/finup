@@ -82,6 +82,14 @@ function Importer({ data, onImported }: Props) {
 
   const ready = plan && plan.bankId === bank.id ? plan : null
   const keys = rowKeys(ready?.rows ?? [])
+  // No celular a revisão nasce abaixo da dobra: vai até ela uma vez por arquivo.
+  const review = useRef<HTMLElement>(null)
+  const revealed = useRef<Statement | null>(null)
+  useEffect(() => {
+    if (!ready || revealed.current === statement) return
+    revealed.current = statement
+    if (matchMedia('(max-width: 700px)').matches) review.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [ready, statement])
   const isCard = cardBankIds(data).has(bank.id)
   const fitting = (cents: number, name: string) => {
     const kind = cents < 0 || isRefund(cents, name, isCard) ? 'gasto' : 'receita'
@@ -139,7 +147,7 @@ function Importer({ data, onImported }: Props) {
       <span className="sr-only" role="status">{summary}</span>
 
       {ready && (
-        <section className="glass import-card" aria-labelledby="t-revisao">
+        <section ref={review} className="glass import-card" aria-labelledby="t-revisao">
           <div>
             <h2 id="t-revisao">Revise antes de importar</h2>
             <span className="row-sub">{summary}</span>
