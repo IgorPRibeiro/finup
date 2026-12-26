@@ -88,17 +88,19 @@ export function FormDialog({ title, onClose, onSave, remove, children }: Props) 
         }}
       >
         <ErrorContext value={error}>{children}</ErrorContext>
-        {error && <p id="erro-do-formulario" className="form-error" role="alert">{error.message}</p>}
-        {remove && confirming && (
-          <div className="form-confirm">
-            <p>{remove.confirm}</p>
-            <div className="chips">
-              <button type="button" className="secondary danger" onClick={() => finish(remove.run())}>Excluir</button>
-              <button type="button" className="secondary" onClick={() => setConfirming(false)}>Manter</button>
-            </div>
-          </div>
-        )}
+        {/* Erro e confirmação ficam junto dos botões: no celular a barra é fixa e não somem na rolagem. */}
         <div className="dialog-actions">
+          {error && <p id="erro-do-formulario" className="form-error" role="alert">{error.message}</p>}
+          {remove && confirming && (
+            <div className="form-confirm">
+              <p>{remove.confirm}</p>
+              <div className="chips">
+                <button type="button" className="secondary danger" onClick={() => finish(remove.run())}>Excluir</button>
+                {/* O foco não pode cair no vazio nem no botão que apaga. */}
+                <button type="button" className="secondary" autoFocus onClick={() => setConfirming(false)}>Manter</button>
+              </div>
+            </div>
+          )}
           {remove && !confirming && <button type="button" className="link remove" onClick={() => setConfirming(true)}>Excluir</button>}
           <button type="button" className="secondary" onClick={onClose}>Cancelar</button>
           <button type="submit" className="primary">Salvar</button>
