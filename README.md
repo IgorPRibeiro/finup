@@ -4,7 +4,22 @@ Finup is a personal finance app for Brazilian bank statements (OFX/CSV), with an
 
 O Finup reúne extratos de bancos brasileiros para acompanhar os gastos do mês. Os arquivos OFX e CSV são exportados no banco e importados por você.
 
-<!-- telas -->
+## Telas
+
+Os dados das imagens são inventados.
+
+<p>
+  <img src="docs/telas/ios-inicio.png" width="300" alt="Início no iOS: saldo do mês, receitas, gastos, gasto de hoje e gráfico dos últimos 7 dias">
+  <img src="docs/telas/ios-extrato.png" width="300" alt="Extrato no iOS: mês, filtro por banco, saldo, entradas e saídas">
+</p>
+
+<p>
+  <img src="docs/telas/web-inicio.png" width="100%" alt="Início na web: saldo do mês, gráfico de gastos, limite diário e gastos por categoria">
+</p>
+
+<p>
+  <img src="docs/telas/web-extrato.png" width="100%" alt="Extrato na web: filtros por mês, banco e categoria e a lista de lançamentos">
+</p>
 
 ## O que faz hoje
 
