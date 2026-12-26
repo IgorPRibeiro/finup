@@ -16,12 +16,15 @@ export function Dialog({ title, onClose, children }: Props) {
   useLayoutEffect(() => {
     const dialog = ref.current!
     const opener = document.activeElement
+    // No iPhone o teclado empurra a página atrás do diálogo; ao fechar ela volta para onde estava.
+    const scrolled = window.scrollY
     dialog.showModal()
     ;(dialog.querySelector<HTMLElement>('[data-autofocus]') ?? heading.current)?.focus()
     return () => {
       dialog.close()
       // Se quem abriu sumiu (ex.: item excluído), o foco vai para o título da tela.
       if (!opener?.isConnected) document.getElementById('titulo')?.focus()
+      window.scrollTo(0, scrolled)
     }
   }, [])
 
