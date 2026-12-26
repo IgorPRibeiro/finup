@@ -4,3 +4,4 @@ xcuserdata/
 DerivedData/
 Config/Secrets.local.xcconfig
 api/.env
+CLAUDE.local.md
