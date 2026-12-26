@@ -142,6 +142,13 @@ final class StatementImportFlow {
         phase = .form
     }
 
+    /// A new `review()` starts again from the file's sign.
+    func toggleInverted() {
+        guard case .review(var preview) = phase else { return }
+        preview.inverted.toggle()
+        phase = .review(preview)
+    }
+
     func review() {
         guard canContinue, let fileURL else { return }
         let bank = trimmedBank, account = trimmedAccount, isCard = isCard
