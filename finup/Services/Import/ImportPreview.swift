@@ -29,12 +29,26 @@ struct ImportPreview: Sendable {
     /// Movements present in the file but outside the requested month.
     let outOfRangeSkipped: [ParsedTransaction]
 
+    /// The user flipped the sign of the whole file. The rows above keep the
+    /// file's values, so the dedupe keys never depend on this.
+    var inverted = false
+
+    /// The amount that will be saved.
+    func amount(of transaction: ParsedTransaction) -> Decimal {
+        inverted ? -transaction.amount : transaction.amount
+    }
+
+    /// Looks at the whole file, not only the new rows.
+    var signsLookInverted: Bool {
+        TransferMatcher.signsLookInverted(transactionsToImport + duplicatesSkipped + outOfRangeSkipped, isCard: isCard)
+    }
+
     var totalCredits: Decimal {
-        transactionsToImport.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount }
+        transactionsToImport.map(amount(of:)).filter { $0 > 0 }.reduce(0, +)
     }
 
     var totalDebits: Decimal {
-        transactionsToImport.filter { $0.amount < 0 }.reduce(0) { $0 + $1.amount }
+        transactionsToImport.map(amount(of:)).filter { $0 < 0 }.reduce(0, +)
     }
 
     var netTotal: Decimal {

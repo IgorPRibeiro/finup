@@ -74,6 +74,17 @@ enum TransferMatcher {
         return refundPatterns.contains { text.contains($0) }
     }
 
+    /// Card exports often bring purchases as positive values: true when most
+    /// purchases are. Payments and refunds named as such, and zeros, do not
+    /// count. Only used to warn; inverting is always the user's choice (#45).
+    static func signsLookInverted(_ transactions: [ParsedTransaction], isCard: Bool) -> Bool {
+        guard isCard else { return false }
+        let purchases = transactions.filter {
+            $0.amount != 0 && !isCardPayment($0.description) && !hasRefundWord($0.description)
+        }
+        return purchases.filter { $0.amount > 0 }.count * 2 > purchases.count
+    }
+
     /// "Estorno pagamento ..." is a refund, not a payment.
     private static func isCardPayment(_ description: String) -> Bool {
         guard !hasRefundWord(description) else { return false }

@@ -15,7 +15,7 @@ import Foundation
 /// format, rather than assuming one fixed layout.
 struct CSVStatementParser: StatementParser {
     private static let dateColumnAliases = ["data", "date", "data lancamento", "data da transacao"]
-    private static let descriptionColumnAliases = ["descricao", "description", "historico", "lancamento", "memo"]
+    private static let descriptionColumnAliases = ["descricao", "description", "historico", "lancamento", "memo", "title"]
     private static let amountColumnAliases = ["valor", "amount", "value", "valor (r$)"]
     private static let idColumnAliases = ["id", "identificador", "fitid"]
 

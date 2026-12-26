@@ -22,7 +22,7 @@ button, a { transition: filter 0.2s, transform 0.25s cubic-bezier(0.3, 1.5, 0.6,
 button:hover { filter: brightness(1.14); }
 button:active { transform: scale(0.98); }
 :is(button, a, input, [tabindex]):focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-:is(h1, h2, main):focus { outline: none; }
+:is(h1, h2, main)[tabindex]:focus { outline: none; }
 /* O botão do calendário fica dentro do campo e não ganha anel próprio. */
 input[type='date']:focus-within { outline: 3px solid #fff; outline-offset: 2px; }
 input::placeholder { color: #b8b8bf; opacity: 1; }
@@ -166,10 +166,16 @@ input::placeholder { color: #b8b8bf; opacity: 1; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 40px 90px rgba(0, 0, 0, 0.7);
 }
 .dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+.dialog { overscroll-behavior: contain; }
+html:has(.dialog[open]) { overflow: hidden; }
 .dialog-box { display: flex; flex-direction: column; gap: 20px; padding: 24px; }
 .dialog-box h2 { margin: 0; font-size: 22px; font-weight: 700; }
 .dialog-box p { margin: 0; line-height: 1.45; color: #d8d8de; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.dialog-actions > :is(.form-error, .form-confirm) { flex-basis: 100%; margin-bottom: 12px; }
+/* Em janela baixa o diálogo rola: os botões ficam presos embaixo. */
+.dialog { scroll-padding-bottom: 92px; }
+.dialog form > .dialog-actions { position: sticky; bottom: 0; margin: 0 -24px -24px; padding: 12px 24px 24px; background: #191a1f; }
 
 /* Aviso */
 .toast-area { position: fixed; left: 16px; right: 16px; bottom: 24px; z-index: 20; display: flex; justify-content: center; pointer-events: none; }
@@ -217,7 +223,7 @@ input::placeholder { color: #b8b8bf; opacity: 1; }
 .shell > main > header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; min-height: 60px; color: var(--text-2); }
 .shell > main > header > div { display: flex; flex-direction: column; gap: 4px; }
 .shell h1 { margin: 0; color: #fff; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
-.skip { position: absolute; left: 24px; top: -80px; z-index: 30; padding: 12px 20px; border-radius: 22px; background: #fff; color: #000; font-weight: 600; }
+.skip { min-height: 44px; position: absolute; left: 24px; top: -80px; z-index: 30; padding: 12px 20px; border-radius: 22px; background: #fff; color: #000; font-weight: 600; }
 .skip:focus { top: 16px; }
 .side { flex: 1 1 232px; min-width: 0; display: flex; flex-direction: column; gap: 24px; padding: 20px 14px; }
 @media (min-width: 900px) { .side { position: sticky; top: 24px; } }
@@ -234,7 +240,7 @@ input::placeholder { color: #b8b8bf; opacity: 1; }
 .side-bank .tabular { color: #fff; font-weight: 600; }
 .dot { width: 8px; height: 8px; border-radius: 4px; flex-shrink: 0; }
 .sign-out { align-self: flex-start; margin: 0 4px; }
-@media (max-width: 700px) { .side-banks { display: none; } }
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) { .side-banks { display: none; } }
 .center { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 .gallery { display: flex; flex-direction: column; gap: 16px; padding: 24px; max-width: 640px; }
 button:disabled { opacity: 0.5; cursor: default; }
@@ -246,6 +252,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 16px; }
 .field.big { height: 60px; font-size: 28px; font-weight: 700; }
 .field[type='date'] { color-scheme: dark; }
+/* No iOS o campo de data tem largura própria e vaza da caixa. */
+@supports (-webkit-touch-callout: none) {
+  .field[type='date'] { -webkit-appearance: none; appearance: none; display: flex; align-items: center; min-width: 0; }
+  .field[type='date']::-webkit-date-and-time-value { text-align: left; }
+}
 .form-error { color: #ffa8a3 !important; font-weight: 600; }
 .form-confirm { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px; background: rgba(255, 69, 58, 0.14); }
 .secondary.danger { background: #ff453a; color: #000; }
@@ -407,9 +418,9 @@ dt { font-size: 13px; color: var(--text-2); }
 .review li .row-text { flex: 1 1 180px; }
 .review-category { flex: 0 1 230px; min-width: 200px; }
 
-/* Celular: o menu vira a barra flutuante do app e o resto passa a uma coluna. */
+/* Celular, em pé ou deitado: o menu vira a barra flutuante do app e o resto passa a uma coluna. */
 .add-button, .add-menu, .sign-out-top { display: none; }
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
   :root { --bar: calc(84px + env(safe-area-inset-bottom)); }
   html { scroll-padding: 24px 0 var(--bar); }
 
@@ -441,9 +452,9 @@ dt { font-size: 13px; color: var(--text-2); }
   .segmented button { height: 44px; }
 
   /* Diálogo: folha presa embaixo, ao alcance do polegar. */
-  .dialog { width: 100%; max-width: 100%; max-height: calc(100dvh - max(12px, env(safe-area-inset-top))); margin: auto 0 0; border-radius: 28px 28px 0 0; border-width: 1px 0 0; scroll-padding-bottom: 92px; }
+  .dialog { width: 100%; max-width: 100%; max-height: calc(100dvh - max(12px, env(safe-area-inset-top))); margin: auto 0 0; border-radius: 28px 28px 0 0; border-width: 1px 0 0; }
   .dialog-box { padding: 20px max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-  .dialog form > .dialog-actions { position: sticky; bottom: calc(-1 * max(16px, env(safe-area-inset-bottom))); margin: 0 -16px calc(-1 * max(16px, env(safe-area-inset-bottom))); padding: 12px 16px max(16px, env(safe-area-inset-bottom)); background: #191a1f; }
+  .dialog form > .dialog-actions { position: sticky; bottom: 0; margin: 0 -16px calc(-1 * max(16px, env(safe-area-inset-bottom))); padding: 12px 16px max(16px, env(safe-area-inset-bottom)); background: #191a1f; }
 
   /* Lista de categorias flutuante vira folha; a do diálogo já empurra o conteúdo. */
   .glass:has(.select-list:not(.inline)) { z-index: 15; }
@@ -452,20 +463,57 @@ dt { font-size: 13px; color: var(--text-2); }
   /* Extrato */
   .ledger-search, .ledger-category { flex: 1 0 100%; }
   .month { flex: 1; justify-content: space-between; }
-  .ledger-filters .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -4px; padding: 4px; }
-  .ledger-filters .chip { flex-shrink: 0; white-space: nowrap; }
+  .ledger-filters .chips, .import-card .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -4px; padding: 4px; }
+  .ledger-filters .chip, .import-card .chip { flex-shrink: 0; white-space: nowrap; }
   .ledger-filters .divider { flex-shrink: 0; }
-  .tx-name { flex-basis: 100%; }
-  .tx-bank, .tx-when { flex: 0 1 auto; }
-  .tx-amount { min-width: 0; }
+  /* Lançamento: nome e valor em cima, banco e data embaixo. */
+  .row:has(.tx-cells) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px; }
+  .row:has(.tx-cells) > :first-child { grid-area: 1 / 1 / 3 / 2; }
+  .tx-cells { display: contents; }
+  .tx-name { grid-area: 1 / 2; }
+  .tx-amount { grid-area: 1 / 3; align-self: start; min-width: 0; }
+  .tx-bank { grid-area: 2 / 2; }
+  .tx-bank > :last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tx-when { grid-area: 2 / 3; text-align: right; }
+
+  /* Por categoria: o percentual desce e o nome ganha a largura. */
+  .ring-list .row { padding-block: 8px; }
+  .ring-name { flex-direction: column; flex-wrap: nowrap; }
+  .ring-name > :first-child { flex: none; }
+
+  input, input::placeholder { text-overflow: ellipsis; }
+
+  /* Telas estreitas (320 px): o saldo cabe no cartão e o nome quebra com hífen. */
+  .month-card { padding: 20px; }
+  .month-card > div strong { font-size: min(38px, calc(13vw - 12px)); }
+  .row-title { overflow-wrap: break-word; hyphens: auto; }
+  .bank-tile { width: clamp(36px, 12vw - 2px, 48px); height: clamp(36px, 12vw - 2px, 48px); }
 
   /* Importar: nome e valor na primeira linha, categoria embaixo. */
-  .import-card { padding: 20px 16px; }
+  .import-card { padding: 20px 16px; scroll-margin-top: 12px; }
   .review li { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-  .review-category { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  .review-category { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; }
   .review ~ .dialog-actions { position: sticky; bottom: var(--bar); z-index: 2; margin: 0 -8px; padding: 8px; border-radius: 30px; background: #191a1f; }
 }
-@media (max-width: 700px) and (prefers-reduced-transparency: reduce), (max-width: 700px) and (prefers-contrast: more) {
+@media (max-width: 700px) and (prefers-reduced-transparency: reduce), (max-width: 700px) and (prefers-contrast: more), (max-height: 500px) and (pointer: coarse) and (prefers-reduced-transparency: reduce), (max-height: 500px) and (pointer: coarse) and (prefers-contrast: more) {
   .shell .side::before, .add-menu { background: #1c1c1e; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+/* Deitado falta altura: a barra fica numa linha só. */
+@media (max-height: 500px) and (pointer: coarse) {
+  :root { --bar: calc(64px + env(safe-area-inset-bottom)); }
+  .side nav a { flex-direction: row; gap: 6px; min-height: 44px; }
+  .add-button { width: 44px; height: 44px; }
+}
 @media (forced-colors: active) { .add-button, .add-menu > * { border: 1px solid ButtonText; } }
+
+/* Teclado aberto no iPhone (lib/keyboard.ts): o diálogo sobe e a página ganha onde rolar. */
+/* Com diálogo aberto a página não ganha folga, senão o fundo rola atrás dele. */
+html[data-keyboard]:not(:has(.dialog[open])) { scroll-padding-bottom: var(--keyboard); }
+html[data-keyboard]:not(:has(.dialog[open])) body { padding-bottom: var(--keyboard); }
+html[data-keyboard] .dialog { max-height: calc(var(--view) - 8px); margin-bottom: var(--below); }
+/* Deitado com teclado sobram poucas dezenas de pixels: o campo vale mais que a barra fixa. */
+@media (max-height: 500px) and (pointer: coarse) {
+  html[data-keyboard] .dialog { scroll-padding-bottom: 0; }
+  html[data-keyboard] .dialog form > .dialog-actions { position: static; }
+  html[data-keyboard] .dialog .field { height: 44px; }
+}
