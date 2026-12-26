@@ -495,4 +495,4 @@ dt { font-size: 13px; color: var(--text-2); }
 /* Com diálogo aberto a página não ganha folga, senão o fundo rola atrás dele. */
 html[data-keyboard]:not(:has(.dialog[open])) { scroll-padding-bottom: var(--keyboard); }
 html[data-keyboard]:not(:has(.dialog[open])) body { padding-bottom: var(--keyboard); }
-html[data-keyboard] .dialog { max-height: calc(var(--view) - 8px); margin-bottom: var(--keyboard); }
+html[data-keyboard] .dialog { max-height: calc(var(--view) - 8px); margin-bottom: var(--below); }
