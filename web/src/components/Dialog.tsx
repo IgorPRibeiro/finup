@@ -18,10 +18,14 @@ export function Dialog({ title, onClose, children }: Props) {
     const opener = document.activeElement
     // No iPhone o teclado empurra a página atrás do diálogo; ao fechar ela volta para onde estava.
     const scrolled = window.scrollY
+    // Com barra de rolagem sempre visível, travar a página a alarga: a folga evita o pulo para o lado.
+    const root = document.documentElement
+    root.style.paddingRight = `${window.innerWidth - root.clientWidth}px`
     dialog.showModal()
     ;(dialog.querySelector<HTMLElement>('[data-autofocus]') ?? heading.current)?.focus()
     return () => {
       dialog.close()
+      root.style.paddingRight = ''
       // Se quem abriu sumiu (ex.: item excluído), o foco vai para o título da tela.
       if (!opener?.isConnected) document.getElementById('titulo')?.focus()
       window.scrollTo(0, scrolled)
