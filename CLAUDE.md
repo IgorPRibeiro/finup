@@ -43,6 +43,7 @@ Scheme compartilhado `finup QA` (configuração QA: bundle `com.igorpr.finup.qa`
 
 ## Limitações conhecidas
 
+- "Inverter sinais" (fatura com compra positiva) troca só o valor salvo; a `dedupeKey` sai sempre do valor original do arquivo.
 - Transferências entre contas próprias (par de mesmo valor, sinais opostos, contas diferentes, ≤ 2 dias; pareamento guloso) e pagamento de fatura ficam fora de receita/despesa; marcação manual no menu de contexto do Extrato. Boleto com "pagamento fatura" na descrição (ex.: conta de luz) é tratado como fatura até ser desmarcado à mão.
 - Sem FITID/ID, lançamentos idênticos no mesmo arquivo são contados por ocorrência (chave com sufixo `#n`); reimportar um arquivo editado com menos repetições não remove nada.
 - Mês do extrato é inferido pelas datas.
