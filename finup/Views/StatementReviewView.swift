@@ -18,6 +18,9 @@ struct StatementReviewView: View {
                 if let suffix = flow.accountMismatch(in: preview) {
                     mismatchNotice(suffix)
                 }
+                if !preview.transactionsToImport.isEmpty && (preview.inverted || preview.signsLookInverted) {
+                    signsNotice
+                }
                 transactions
                 Text("Confira com o extrato original.")
                     .font(.footnote)
@@ -125,6 +128,33 @@ struct StatementReviewView: View {
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
     }
 
+    private var signsNotice: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: preview.inverted ? "arrow.up.arrow.down" : "exclamationmark.triangle.fill")
+                .foregroundStyle(preview.inverted ? Theme.blue : .orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(preview.inverted
+                     ? "Sinais invertidos no arquivo inteiro. Nada foi salvo ainda."
+                     : "Quase tudo veio como entrada. Num cartão, compra costuma ser saída.")
+                Button {
+                    flow.toggleInverted()
+                } label: {
+                    Text(preview.inverted ? "Voltar ao sinal do arquivo" : "Inverter sinais")
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+            }
+        }
+        .font(.subheadline)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+        .onChange(of: preview.inverted) { _, inverted in
+            AccessibilityNotification.Announcement(inverted ? "Sinais invertidos" : "Sinal do arquivo").post()
+        }
+    }
+
     // MARK: - Transactions
 
     @ViewBuilder private var transactions: some View {
@@ -145,22 +175,23 @@ struct StatementReviewView: View {
     }
 
     private func row(_ transaction: ParsedTransaction) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let amount = preview.amount(of: transaction)
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(ImportFormat.day(transaction.date))
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
             Text(transaction.description)
                 .lineLimit(2)
             Spacer(minLength: 8)
-            Text(Theme.signed(transaction.amount))
+            Text(Theme.signed(amount))
                 .monospacedDigit()
                 .fontWeight(.semibold)
-                .foregroundStyle(transaction.amount > 0 ? Theme.green : .white)
+                .foregroundStyle(amount > 0 ? Theme.green : .white)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(ImportFormat.spokenDay(transaction.date)), \(transaction.description), \(ImportFormat.money(transaction.amount))")
+        .accessibilityLabel("\(ImportFormat.spokenDay(transaction.date)), \(transaction.description), \(ImportFormat.money(amount))")
     }
 }
