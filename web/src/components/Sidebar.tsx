@@ -32,7 +32,7 @@ export function Sidebar({ route, data, onNew }: Props) {
                   <Icon d="M12 5v14M5 12h14" size={26} width={2.6} />
                 </button>
               )}
-              <a className={`to-${item.id}`} href={`#${item.id}`} aria-current={item.id === route ? 'page' : undefined} onClick={store.closeToast}>
+              <a className={`to-${item.id}`} href={`#${item.id}`} aria-label={rest.length ? item.label : undefined} aria-current={item.id === route ? 'page' : undefined} onClick={store.closeToast}>
                 <Icon d={item.icon} />
                 <span>{short}{rest.length > 0 && <span className="rest"> {rest.join(' ')}</span>}</span>
               </a>
@@ -40,7 +40,7 @@ export function Sidebar({ route, data, onNew }: Props) {
           )
         })}
       </nav>
-      <div id="menu-adicionar" className="add-menu" popover="auto" role="group" aria-label="Adicionar">
+      <div id="menu-adicionar" className="add-menu" popover="auto" role="group" aria-label="Adicionar" onToggle={(event) => event.newState === 'open' && event.currentTarget.querySelector('button')?.focus()}>
         <button type="button" onClick={() => { closeAddMenu(); onNew() }}>
           <Icon d="M12 5v14M5 12h14" />
           Novo lançamento
