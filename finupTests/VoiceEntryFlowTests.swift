@@ -170,7 +170,7 @@ final class VoiceEntryFlowTests: XCTestCase {
         XCTAssertTrue(flow.hasPendingAudio)
 
         // Saving credentials with an initial bad token automatically retries with preserved audio
-        let firstSave = await flow.saveCredentials(baseURLString: "https://finup.igorpr.com", token: "expired-token")
+        let firstSave = await flow.saveCredentials(baseURLString: "https://finup.example.com", token: "expired-token")
         XCTAssertTrue(firstSave)
         XCTAssertEqual(apiClient.receivedAudio.count, 2)
         guard case .error(let unauthorizedIssue) = flow.phase else {
@@ -180,7 +180,7 @@ final class VoiceEntryFlowTests: XCTestCase {
         XCTAssertTrue(flow.hasPendingAudio)
 
         // Updating token automatically retries the exact same preserved audio and succeeds
-        let secondSave = await flow.saveCredentials(baseURLString: "https://finup.igorpr.com", token: "valid-token")
+        let secondSave = await flow.saveCredentials(baseURLString: "https://finup.example.com", token: "valid-token")
         XCTAssertTrue(secondSave)
         XCTAssertEqual(apiClient.receivedAudio.count, 3)
         XCTAssertEqual(apiClient.receivedAudio, [audioBytes, audioBytes, audioBytes])
