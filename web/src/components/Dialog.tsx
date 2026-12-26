@@ -1,5 +1,9 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 
+// O Safari não foca o botão tocado; sem guardá-lo o foco não teria para onde voltar.
+let clicked: HTMLElement | null = null
+document.addEventListener('click', (event) => (clicked = (event.target as Element).closest('button')), true)
+
 type Props = { title: string; onClose: () => void; children: ReactNode }
 
 /**
@@ -15,7 +19,9 @@ export function Dialog({ title, onClose, children }: Props) {
   // Layout effect: o close() precisa rodar com o elemento ainda na página para devolver o foco.
   useLayoutEffect(() => {
     const dialog = ref.current!
-    const opener = document.activeElement
+    const focused = document.activeElement
+    // Sem foco num controle, o Safari deixa o foco no body ou no <main> em volta: vale o que foi tocado.
+    const opener = focused?.matches('button, a, input, select') ? (focused as HTMLElement) : clicked
     // No iPhone o teclado empurra a página atrás do diálogo; ao fechar ela volta para onde estava.
     const scrolled = window.scrollY
     // Com barra de rolagem sempre visível, travar a página a alarga: a folga evita o pulo para o lado.
@@ -26,8 +32,11 @@ export function Dialog({ title, onClose, children }: Props) {
     return () => {
       dialog.close()
       root.style.paddingRight = ''
-      // Se quem abriu sumiu (ex.: item excluído), o foco vai para o título da tela.
-      if (!opener?.isConnected) document.getElementById('titulo')?.focus()
+      opener?.focus({ preventScroll: true })
+      // Só depois do commit se sabe se quem abriu sumiu (item excluído, menu + fechado): aí vai ao título.
+      queueMicrotask(() => {
+        if (!opener?.isConnected || document.activeElement === document.body) document.getElementById('titulo')?.focus({ preventScroll: true })
+      })
       window.scrollTo(0, scrolled)
     }
   }, [])

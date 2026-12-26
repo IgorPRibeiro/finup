@@ -28,13 +28,16 @@ export function App() {
   const { status, data, toast } = useStore()
 
   useEffect(() => void store.start(), [])
+  // Quem acabou de entrar é levado ao título; numa recarga o foco fica onde está.
+  const signedOut = useRef(false)
+  if (status === 'signedOut') signedOut.current = true
 
   return (
     <>
       {status === 'signedOut' ? (
         <Login />
       ) : data ? (
-        <Shell />
+        <Shell focusTitle={signedOut.current} />
       ) : (
         <main className="center">
           {status === 'offline' ? (
@@ -52,7 +55,7 @@ export function App() {
   )
 }
 
-function Shell() {
+function Shell({ focusTitle }: { focusTitle: boolean }) {
   const data = useStore().data!
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash)
   const route = routeFrom(hash)
@@ -68,6 +71,10 @@ function Shell() {
   const main = useRef<HTMLElement>(null)
   const title1 = useRef<HTMLHeadingElement>(null)
   const shown = useRef(route)
+
+  useEffect(() => {
+    if (focusTitle) title1.current?.focus({ preventScroll: true })
+  }, [])
 
   useEffect(() => {
     document.title = `${title} | Finup`
