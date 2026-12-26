@@ -237,7 +237,7 @@ html:has(.dialog[open]) { overflow: hidden; }
 .side-bank .tabular { color: #fff; font-weight: 600; }
 .dot { width: 8px; height: 8px; border-radius: 4px; flex-shrink: 0; }
 .sign-out { align-self: flex-start; margin: 0 4px; }
-@media (max-width: 700px) { .side-banks { display: none; } }
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) { .side-banks { display: none; } }
 .center { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 .gallery { display: flex; flex-direction: column; gap: 16px; padding: 24px; max-width: 640px; }
 button:disabled { opacity: 0.5; cursor: default; }
@@ -415,9 +415,9 @@ dt { font-size: 13px; color: var(--text-2); }
 .review li .row-text { flex: 1 1 180px; }
 .review-category { flex: 0 1 230px; min-width: 200px; }
 
-/* Celular: o menu vira a barra flutuante do app e o resto passa a uma coluna. */
+/* Celular, em pé ou deitado: o menu vira a barra flutuante do app e o resto passa a uma coluna. */
 .add-button, .add-menu, .sign-out-top { display: none; }
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
   :root { --bar: calc(84px + env(safe-area-inset-bottom)); }
   html { scroll-padding: 24px 0 var(--bar); }
 
@@ -486,8 +486,14 @@ dt { font-size: 13px; color: var(--text-2); }
   .review-category { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; }
   .review ~ .dialog-actions { position: sticky; bottom: var(--bar); z-index: 2; margin: 0 -8px; padding: 8px; border-radius: 30px; background: #191a1f; }
 }
-@media (max-width: 700px) and (prefers-reduced-transparency: reduce), (max-width: 700px) and (prefers-contrast: more) {
+@media (max-width: 700px) and (prefers-reduced-transparency: reduce), (max-width: 700px) and (prefers-contrast: more), (max-height: 500px) and (pointer: coarse) and (prefers-reduced-transparency: reduce), (max-height: 500px) and (pointer: coarse) and (prefers-contrast: more) {
   .shell .side::before, .add-menu { background: #1c1c1e; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+/* Deitado falta altura: a barra fica numa linha só. */
+@media (max-height: 500px) and (pointer: coarse) {
+  :root { --bar: calc(64px + env(safe-area-inset-bottom)); }
+  .side nav a { flex-direction: row; gap: 6px; min-height: 44px; }
+  .add-button { width: 44px; height: 44px; }
 }
 @media (forced-colors: active) { .add-button, .add-menu > * { border: 1px solid ButtonText; } }
 
@@ -496,3 +502,9 @@ dt { font-size: 13px; color: var(--text-2); }
 html[data-keyboard]:not(:has(.dialog[open])) { scroll-padding-bottom: var(--keyboard); }
 html[data-keyboard]:not(:has(.dialog[open])) body { padding-bottom: var(--keyboard); }
 html[data-keyboard] .dialog { max-height: calc(var(--view) - 8px); margin-bottom: var(--below); }
+/* Deitado com teclado sobram poucas dezenas de pixels: o campo vale mais que a barra fixa. */
+@media (max-height: 500px) and (pointer: coarse) {
+  html[data-keyboard] .dialog { scroll-padding-bottom: 0; }
+  html[data-keyboard] .dialog form > .dialog-actions { position: static; }
+  html[data-keyboard] .dialog .field { height: 44px; }
+}
