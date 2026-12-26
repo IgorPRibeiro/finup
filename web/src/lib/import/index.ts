@@ -7,6 +7,7 @@ import { parseCSV } from './csv.ts'
 import { parseOFX } from './ofx.ts'
 
 export * from './common.ts'
+export * from './signs.ts'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024 // limite da API
 
@@ -36,9 +37,13 @@ async function dedupeKey(bankId: string, t: ParsedTransaction, occurrences: Map<
   return n > 1 ? `${key}#${n}` : key
 }
 
-/** Os lançamentos novos, para revisão, e quantos já existiam. */
+/**
+ * Os lançamentos novos, para revisão, e quantos já existiam. `invert` troca o sinal
+ * do arquivo inteiro; a chave de repetido continua a do valor original, para
+ * reimportar (invertido ou não) nunca duplicar.
+ */
 export async function planImport(
-  state: State, bankId: string, parsed: ParsedTransaction[],
+  state: State, bankId: string, parsed: ParsedTransaction[], invert = false,
 ): Promise<{ rows: Transaction[]; duplicates: number }> {
   const taken = new Set(state.transactions.map((t) => t.dedupeKey))
   const isCard = cardBankIds(state).has(bankId)
@@ -48,10 +53,11 @@ export async function planImport(
     const key = await dedupeKey(bankId, t, occurrences)
     if (taken.has(key)) continue
     taken.add(key)
-    const kind = t.cents < 0 || isRefund(t.cents, t.description, isCard) ? 'gasto' : 'receita'
+    const cents = invert ? 0 - t.cents : t.cents // 0 - 0 não vira -0
+    const kind = cents < 0 || isRefund(cents, t.description, isCard) ? 'gasto' : 'receita'
     rows.push({
       id: crypto.randomUUID(), date: t.date, name: t.description.slice(0, 200).toWellFormed(),
-      categoryId: guess(t.description, kind, state.categories), bankId, cents: t.cents,
+      categoryId: guess(t.description, kind, state.categories), bankId, cents,
       source: 'Importado', isTransfer: false, transferSetByUser: false, dedupeKey: key,
     })
   }

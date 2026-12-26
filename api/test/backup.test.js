@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { backupDatabase, restoreDatabase } from '../src/backup.js'
+import { backupDatabase, lockDatabase, restoreDatabase } from '../src/backup.js'
 import { applyChanges, openDatabase, readState } from '../src/db.js'
 
 const bank = { id: 'b1', name: 'Banco Demo', type: 'Conta corrente', color: '#0A84FF', initialCents: 1234, main: true }
@@ -66,17 +66,22 @@ test('a cópia sai sem sessões; o banco em uso continua com elas', () => {
   })
 })
 
-test('guarda os 14 mais recentes; no mesmo dia fica a cópia mais nova', () => {
+test('guarda 14 dias; reinícios não trocam a primeira cópia do dia nem expulsam dias anteriores', () => {
   withDir(({ path, backups }) => {
     write(path, {})
     for (let n = 1; n <= 16; n++) backupDatabase(path, day(n))
     write(path, { put: { banks: [bank] } })
-    backupDatabase(path, day(16))
+    for (let restart = 0; restart < 20; restart++) backupDatabase(path, day(16))
     const names = readdirSync(backups).sort()
-    assert.equal(names.length, 14)
+    assert.equal(names.length, 15) // 14 days, the last one with its latest copy too
     assert.equal(names[0], 'finup-2026-01-03-v1.db')
-    write(path, { delete: { banks: ['b1'] } })
-    restoreDatabase('finup-2026-01-16-v1.db', path, day(17))
+    assert.deepEqual(names.slice(-2), ['finup-2026-01-16-v1-ultima.db', 'finup-2026-01-16-v1.db'])
+    backupDatabase(path, day(17))
+    assert.equal(readdirSync(backups).sort()[0], 'finup-2026-01-04-v1.db')
+
+    restoreDatabase('finup-2026-01-16-v1.db', path, day(18))
+    assert.deepEqual(banks(path), [])
+    restoreDatabase('finup-2026-01-16-v1-ultima.db', path, day(19))
     assert.deepEqual(banks(path), [bank])
   })
 })
@@ -132,4 +137,58 @@ test('comando de restauração', () => {
     assert.equal(ok.status, 0, ok.stderr)
     assert.deepEqual(banks(path), [bank])
   })
+})
+
+test('com a trava ocupada a restauração é recusada e o banco não muda', () => {
+  withDir(({ dir, path }) => {
+    write(path, { put: { banks: [bank] } })
+    backupDatabase(path, day(1))
+    write(path, { delete: { banks: ['b1'] } })
+    const lock = lockDatabase(path)
+    assert.equal(mode(`${path}.lock`), 0o600)
+    assert.throws(() => restoreDatabase('finup-2026-01-01-v1.db', path), /API está no ar/)
+    assert.deepEqual(banks(path), [])
+    assert.ok(!readdirSync(dir).some((name) => name.includes('.antes-') || name.endsWith('.tmp')))
+    lock.close()
+    restoreDatabase('finup-2026-01-01-v1.db', path)
+    assert.deepEqual(banks(path), [bank])
+  })
+})
+
+test('API no ar segura a trava; create-user roda; depois de uma queda ela sobe de novo', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'finup-'))
+  const path = join(dir, 'finup.db')
+  const options = {
+    cwd: new URL('..', import.meta.url),
+    env: { ...process.env, DB_PATH: path, PORT: '0', API_TOKEN: 'sintetico', OPENROUTER_API_KEY: 'sintetico', INSECURE_COOKIES: '1' },
+  }
+  const run = (args, input) => spawnSync(process.execPath, args, { ...options, encoding: 'utf8', input })
+  const start = async () => {
+    const child = spawn(process.execPath, ['src/server.js'], options)
+    await new Promise((resolve, reject) => {
+      child.stdout.once('data', resolve)
+      child.once('exit', (code) => reject(new Error(`a API não subiu (${code})`)))
+    })
+    return child
+  }
+  const kill = (child) => new Promise((resolve) => child.once('exit', resolve).kill('SIGKILL'))
+  let server
+  try {
+    server = await start()
+    const account = run(['src/create-user.js', 'teste@exemplo.com'], 'senha-sintetica-123')
+    assert.equal(account.status, 0, account.stderr)
+    backupDatabase(path, day(1))
+    const refused = run(['src/backup.js', 'restore', 'finup-2026-01-01-v1.db'])
+    assert.equal(refused.status, 1)
+    assert.match(refused.stderr, /API está no ar/)
+
+    await kill(server)
+    server = await start()
+    await kill(server)
+    const restored = run(['src/backup.js', 'restore', 'finup-2026-01-01-v1.db'])
+    assert.equal(restored.status, 0, restored.stderr)
+  } finally {
+    server?.kill('SIGKILL')
+    rmSync(dir, { recursive: true })
+  }
 })

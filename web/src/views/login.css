@@ -1,20 +1,16 @@
 /* Tela "Web — Entrar" do design. */
-@property --mx { syntax: '<length-percentage>'; inherits: true; initial-value: 68%; }
-@property --my { syntax: '<length-percentage>'; inherits: true; initial-value: 45%; }
-.login { position: relative; min-height: 100vh; overflow: hidden; display: flex; align-items: center; transition: --mx 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), --my 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.login { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden; display: flex; align-items: center; }
 .login-background, .login-background > * { position: absolute; inset: 0; pointer-events: none; }
 .login-background { overflow: hidden; }
-.login-background > .login-glow { inset: auto; left: 50%; top: 50%; width: 920px; height: 920px; margin: -460px 0 0 -460px; border-radius: 50%; background: radial-gradient(closest-side, rgba(104, 150, 255, 0.1), rgba(104, 150, 255, 0.04) 45%, rgba(104, 150, 255, 0) 100%); transform: translate(240px, 40px); }
-.cubes-wrap { -webkit-mask: radial-gradient(ellipse 110% 110% at 50% 50%, #000 55%, rgba(0, 0, 0, 0.55) 100%); mask: radial-gradient(ellipse 110% 110% at 50% 50%, #000 55%, rgba(0, 0, 0, 0.55) 100%); }
-.cubes { position: absolute; left: 50%; top: 50%; width: 2304px; height: 2304px; margin: -1152px 0 0 -1152px; display: grid; grid-template-columns: repeat(48, 48px); grid-auto-rows: 48px; transform: rotateX(58deg) rotateZ(45deg); transform-style: preserve-3d; }
-.cube { position: relative; margin: 4px; transform-style: preserve-3d; background: #090a0d; box-shadow: inset 0 0 0 1px rgba(169, 209, 255, 0.085); transform: translateZ(var(--h)); animation: rise var(--d, 7s) cubic-bezier(0.45, 0, 0.55, 1) infinite; }
-.cube::before { content: ''; position: absolute; left: 0; top: 100%; width: 100%; height: 60px; transform-origin: top; transform: rotateX(-90deg); background: #050608; box-shadow: inset 0 1px 0 rgba(169, 209, 255, 0.06); }
-.cube::after { content: ''; position: absolute; left: 100%; top: 0; width: 60px; height: 100%; transform-origin: left; transform: rotateY(90deg); background: #020304; box-shadow: inset 1px 0 0 rgba(169, 209, 255, 0.04); }
-@keyframes rise { 0%, 100% { transform: translateZ(3px); } 50% { transform: translateZ(var(--h)); } }
-.login-tint { background: radial-gradient(ellipse 680px 600px at 26% 50%, rgba(92, 104, 255, 0.17), rgba(92, 104, 255, 0.07) 50%, rgba(92, 104, 255, 0) 100%), linear-gradient(95deg, rgba(0, 0, 4, 0.94) 0%, rgba(0, 0, 4, 0.84) 26%, rgba(0, 0, 4, 0.52) 50%, rgba(0, 0, 4, 0.18) 72%, rgba(0, 0, 4, 0) 92%); }
-.cube-spot { background: radial-gradient(320px circle at var(--mx) var(--my), rgba(169, 209, 255, 0.07), transparent 70%); }
+/* A única camada animada: a luz respira, 5 s para ir e 5 s para voltar. */
+.login-background > .login-glow { inset: -10%; background: radial-gradient(closest-side, rgba(120, 150, 255, 0.34), rgba(104, 120, 255, 0.13) 55%, transparent); will-change: transform, opacity; animation: breathe 5s ease-in-out infinite alternate; }
+@keyframes breathe { from { opacity: 0.45; transform: scale(1); } to { opacity: 1; transform: scale(1.08); } }
+/* Escurece o lado do cartão e, de leve, os cantos. */
+.login-tint { background: radial-gradient(ellipse 680px 600px at 26% 50%, rgba(92, 104, 255, 0.17), rgba(92, 104, 255, 0.07) 50%, rgba(92, 104, 255, 0) 100%), linear-gradient(95deg, rgba(0, 0, 4, 0.94) 0%, rgba(0, 0, 4, 0.84) 26%, rgba(0, 0, 4, 0.52) 50%, rgba(0, 0, 4, 0.18) 72%, rgba(0, 0, 4, 0) 92%), radial-gradient(ellipse 75% 75% at 50% 50%, transparent 55%, rgba(0, 0, 4, 0.5)); }
+/* Centrada no ponto (0, 0) pelas margens; o transform a leva até o cursor. */
+.login-background > .login-spot { inset: auto; left: 0; top: 0; width: 640px; height: 640px; margin: -320px 0 0 -320px; background: radial-gradient(closest-side, rgba(169, 209, 255, 0.07), transparent 70%); transform: translate(68vw, 45vh); transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); will-change: transform; }
 
-.login main { position: relative; width: 100%; max-width: 1120px; margin: 0 auto; padding: clamp(24px, 5vw, 64px); display: flex; flex-flow: row-reverse wrap; align-items: center; justify-content: flex-end; gap: 48px clamp(48px, 7vw, 104px); }
+.login main { position: relative; width: 100%; max-width: 1120px; margin: 0 auto; padding: max(clamp(24px, 5vw, 64px), env(safe-area-inset-top)) max(clamp(24px, 5vw, 64px), env(safe-area-inset-right)) max(clamp(24px, 5vw, 64px), env(safe-area-inset-bottom)) max(clamp(24px, 5vw, 64px), env(safe-area-inset-left)); display: flex; flex-flow: row-reverse wrap; align-items: center; justify-content: flex-end; gap: 48px clamp(48px, 7vw, 104px); }
 .login-intro { flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 28px; }
 .login-intro .brand { padding: 0; font-size: 24px; }
 .login-intro .brand-mark { width: 44px; height: 44px; border-radius: 12px; font-size: 24px; }
@@ -36,7 +32,7 @@
 .login-card .primary { min-height: 52px; border-radius: 12px; font-size: 17px; }
 
 @media (max-width: 930px) { .login-tint { background: radial-gradient(ellipse 100% 50% at 50% 68%, rgba(92, 104, 255, 0.17), rgba(92, 104, 255, 0) 100%), linear-gradient(180deg, rgba(0, 0, 4, 0.15), rgba(0, 0, 4, 0.85) 65%); } }
-@media (prefers-reduced-motion: reduce) { .cube { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .login-background > .login-glow { animation: none; opacity: 0.75; } }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .login-card::before { background: #1c1c1e; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .login-card::after { background: #b8b8bf; }

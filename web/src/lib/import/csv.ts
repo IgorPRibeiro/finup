@@ -5,7 +5,7 @@ import {
 
 const ALIASES = {
   date: ['data', 'date', 'data lancamento', 'data da transacao'],
-  description: ['descricao', 'description', 'historico', 'lancamento', 'memo'],
+  description: ['descricao', 'description', 'historico', 'lancamento', 'memo', 'title'],
   amount: ['valor', 'amount', 'value', 'valor (r$)'],
   id: ['id', 'identificador', 'fitid'],
 }
