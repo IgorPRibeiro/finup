@@ -1,0 +1,26 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    target-branch: develop
+    groups:
+      npm:
+        patterns: ['*']
+  - package-ecosystem: docker
+    directory: /api
+    schedule:
+      interval: weekly
+    target-branch: develop
+    groups:
+      docker:
+        patterns: ['*']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    target-branch: develop
+    groups:
+      github-actions:
+        patterns: ['*']
