@@ -478,7 +478,13 @@ dt { font-size: 13px; color: var(--text-2); }
   .ring-name { flex-direction: column; flex-wrap: nowrap; }
   .ring-name > :first-child { flex: none; }
 
-  input::placeholder { text-overflow: ellipsis; }
+  input, input::placeholder { text-overflow: ellipsis; }
+
+  /* Telas estreitas (320 px): o saldo cabe no cartão e o nome quebra com hífen. */
+  .month-card { padding: 20px; }
+  .month-card > div strong { font-size: min(38px, calc(13vw - 12px)); }
+  .row-title { overflow-wrap: break-word; hyphens: auto; }
+  .bank-tile { width: clamp(36px, 12vw - 2px, 48px); height: clamp(36px, 12vw - 2px, 48px); }
 
   /* Importar: nome e valor na primeira linha, categoria embaixo. */
   .import-card { padding: 20px 16px; scroll-margin-top: 12px; }
