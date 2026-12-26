@@ -4,22 +4,43 @@ import { ApiError } from '../lib/api.ts'
 import { store } from '../store.ts'
 import './login.css'
 
-// Fundo de cubos do design: altura e ritmo pseudoaleatórios, sorteados uma vez.
+// Fundo em relevo: cubos isométricos parados, num pattern que se repete sem emenda.
+// Fica no <svg> da página porque a CSP do site bloqueia data: no CSS.
 const random = (n: number) => {
   const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453
   return x - Math.floor(x)
 }
-const CUBES = Array.from({ length: 48 * 48 }, (_, i) => {
-  const duration = 6 + random(i + 5000) * 5
-  const style = { '--h': `${10 + Math.round(random(i) * 30)}px`, '--d': `${duration.toFixed(2)}s`, animationDelay: `${(-random(i + 9000) * duration).toFixed(2)}s` }
-  return <span key={i} className="cube" style={style} />
+const [COLUMNS, ROWS] = [10, 36] // ROWS par, para o zigue-zague fechar na repetição
+const [TILE_WIDTH, TILE_HEIGHT] = [COLUMNS * 68, ROWS * 18]
+// De trás para a frente; as linhas e colunas além das bordas completam o ladrilho vizinho.
+const CUBES = Array.from({ length: (ROWS + 7) * (COLUMNS + 2) }, (_, i) => {
+  const row = Math.floor(i / (COLUMNS + 2)) - 4
+  const column = (i % (COLUMNS + 2)) - 1
+  const height = random(((row + ROWS) % ROWS) * COLUMNS + ((column + COLUMNS) % COLUMNS))
+  const x = column * 68 + (row & 1 ? 34 : 0)
+  const y = Math.round(row * 18 - height * 34)
+  const light = Math.round(height * 5) // quanto mais alto, um pouco mais claro
+  return (
+    <g key={i}>
+      <path fill="#030406" d={`M${x - 29} ${y}l29 15v55l-29-15z`} />
+      <path fill="#06070a" d={`M${x + 29} ${y}l-29 15v55l29-15z`} />
+      <path fill={`rgb(${8 + light} ${10 + light} ${14 + light})`} stroke="#a9d1ff" strokeOpacity={0.06 + height * 0.09} d={`M${x - 29} ${y}l29-15 29 15-29 15z`} />
+    </g>
+  )
 })
+const RELIEF = (
+  <svg className="login-relief" width="100%" height="100%">
+    <pattern id="relevo" width={TILE_WIDTH} height={TILE_HEIGHT} patternUnits="userSpaceOnUse">{CUBES}</pattern>
+    <rect width="100%" height="100%" fill="url(#relevo)" />
+  </svg>
+)
 
+// A luz do cursor anda por transform: mover não repinta o fundo.
 function track(event: PointerEvent<HTMLDivElement>) {
   if (event.pointerType === 'touch') return
   const box = event.currentTarget.getBoundingClientRect()
-  event.currentTarget.style.setProperty('--mx', `${event.clientX - box.left}px`)
-  event.currentTarget.style.setProperty('--my', `${event.clientY - box.top}px`)
+  const spot = event.currentTarget.querySelector<HTMLElement>('.login-spot')!
+  spot.style.transform = `translate(${event.clientX - box.left}px, ${event.clientY - box.top}px)`
 }
 
 function message(error: unknown) {
@@ -56,10 +77,10 @@ export function Login() {
   return (
     <div className="login" onPointerMove={track}>
       <div className="login-background" aria-hidden="true">
+        {RELIEF}
         <div className="login-glow" />
-        <div className="cubes-wrap"><div className="cubes">{CUBES}</div></div>
         <div className="login-tint" />
-        <div className="cube-spot" />
+        <div className="login-spot" />
       </div>
       <main>
         <div className="login-intro">
