@@ -88,7 +88,7 @@ function Importer({ data, onImported }: Props) {
   useEffect(() => {
     if (!ready || revealed.current === statement) return
     revealed.current = statement
-    if (matchMedia('(max-width: 700px), (max-height: 500px) and (pointer: coarse)').matches) review.current?.scrollIntoView({ behavior: 'smooth' })
+    if (matchMedia('(max-width: 700px), (max-height: 500px) and (pointer: coarse)').matches) review.current?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }, [ready, statement])
   const isCard = cardBankIds(data).has(bank.id)
   const fitting = (cents: number, name: string) => {
