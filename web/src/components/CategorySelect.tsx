@@ -35,13 +35,15 @@ export function CategorySelect({ categories, value, onChange, all, inline, meta 
   useEffect(() => {
     if (!open) return
     list.current?.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus()
+    // No diálogo a lista nasce atrás da barra de botões: rola até ela aparecer.
+    if (inline) list.current?.scrollIntoView({ block: 'nearest' })
     // O Safari não foca botões no clique, então o foco não basta para saber que clicaram fora.
     const outside = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
+  }, [open, inline])
 
   function onKeyDown(event: KeyboardEvent) {
     if (!open) {

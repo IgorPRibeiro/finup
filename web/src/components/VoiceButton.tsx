@@ -52,6 +52,12 @@ export function VoiceButton({ data, onNeedBank, onReview }: Props) {
   }, [phase])
 
   async function send(take: Take, audio: Blob) {
+    // Microfone tomado (ligação, outro app): o Safari entrega um arquivo vazio.
+    if (!audio.size) {
+      current.current = null
+      setPhase('idle')
+      return store.notify('O microfone não gravou nada. Tente de novo ou digite o lançamento.')
+    }
     setPhase('sending')
     try {
       const reply = await sendVoice(audio, take.abort.signal)
