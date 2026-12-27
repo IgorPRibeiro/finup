@@ -1,6 +1,7 @@
 {
   "name": "finup-api",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": { "node": ">=26" },
   "scripts": {
