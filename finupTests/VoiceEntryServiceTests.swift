@@ -6,16 +6,16 @@ import XCTest
 
 final class VoiceEntryServiceTests: XCTestCase {
     func testEndpointValidatorAcceptsHTTPSAndRejectsInsecureURLs() throws {
-        let valid = try VoiceEndpointValidator.validate(baseURLString: "https://finup.igorpr.com")
-        XCTAssertEqual(valid.absoluteString, "https://finup.igorpr.com")
+        let valid = try VoiceEndpointValidator.validate(baseURLString: "https://finup.example.com")
+        XCTAssertEqual(valid.absoluteString, "https://finup.example.com")
 
-        XCTAssertThrowsError(try VoiceEndpointValidator.validate(baseURLString: "http://finup.igorpr.com")) { error in
+        XCTAssertThrowsError(try VoiceEndpointValidator.validate(baseURLString: "http://finup.example.com")) { error in
             XCTAssertEqual(error as? VoiceAPIError, .insecureEndpoint)
         }
-        XCTAssertThrowsError(try VoiceEndpointValidator.validate(baseURLString: "https://user:secret@finup.igorpr.com")) { error in
+        XCTAssertThrowsError(try VoiceEndpointValidator.validate(baseURLString: "https://user:secret@finup.example.com")) { error in
             XCTAssertEqual(error as? VoiceAPIError, .insecureEndpoint)
         }
-        XCTAssertThrowsError(try VoiceEndpointValidator.validate(baseURLString: "ftp://finup.igorpr.com")) { error in
+        XCTAssertThrowsError(try VoiceEndpointValidator.validate(baseURLString: "ftp://finup.example.com")) { error in
             XCTAssertEqual(error as? VoiceAPIError, .insecureEndpoint)
         }
         XCTAssertThrowsError(try VoiceEndpointValidator.validate(baseURLString: "   ")) { error in
@@ -51,18 +51,18 @@ final class VoiceEntryServiceTests: XCTestCase {
 
         XCTAssertNil(try store.load())
 
-        try store.save(baseURLString: "https://finup.igorpr.com", token: "tok_live_12345")
+        try store.save(baseURLString: "https://finup.example.com", token: "tok_live_12345")
         let loaded = try store.load()
-        XCTAssertEqual(loaded?.baseURL.absoluteString, "https://finup.igorpr.com")
+        XCTAssertEqual(loaded?.baseURL.absoluteString, "https://finup.example.com")
         XCTAssertEqual(loaded?.token, "tok_live_12345")
 
         XCTAssertNil(UserDefaults.standard.string(forKey: "FINUP_API_TOKEN"))
         XCTAssertNil(UserDefaults.standard.string(forKey: "FINUP_DEBUG_API_TOKEN"))
 
-        XCTAssertThrowsError(try store.save(baseURLString: "http://finup.igorpr.com", token: "tok_live_12345")) { error in
+        XCTAssertThrowsError(try store.save(baseURLString: "http://finup.example.com", token: "tok_live_12345")) { error in
             XCTAssertEqual(error as? VoiceAPIError, .insecureEndpoint)
         }
-        XCTAssertThrowsError(try store.save(baseURLString: "https://finup.igorpr.com", token: "   ")) { error in
+        XCTAssertThrowsError(try store.save(baseURLString: "https://finup.example.com", token: "   ")) { error in
             XCTAssertEqual(error as? VoiceAPIError, .missingConfiguration)
         }
 
@@ -72,13 +72,13 @@ final class VoiceEntryServiceTests: XCTestCase {
         let fallbackStore = KeychainVoiceCredentialsStore(
             service: service,
             environment: [
-                "FINUP_API_BASE_URL": "https://fallback.igorpr.com",
+                "FINUP_API_BASE_URL": "https://fallback.example.com",
                 "FINUP_API_TOKEN": "fallback-token"
             ],
             infoDictionary: [:]
         )
         let fallbackLoaded = try fallbackStore.load()
-        XCTAssertEqual(fallbackLoaded?.baseURL.absoluteString, "https://fallback.igorpr.com")
+        XCTAssertEqual(fallbackLoaded?.baseURL.absoluteString, "https://fallback.example.com")
         XCTAssertEqual(fallbackLoaded?.token, "fallback-token")
     }
 
@@ -87,7 +87,7 @@ final class VoiceEntryServiceTests: XCTestCase {
         let session = MockURLSession()
         session.handler = { request in
             XCTAssertEqual(request.httpMethod, "POST")
-            XCTAssertEqual(request.url?.absoluteString, "https://finup.igorpr.com/v1/voice-entries")
+            XCTAssertEqual(request.url?.absoluteString, "https://finup.example.com/v1/voice-entries")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token-abc")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "audio/m4a")
             XCTAssertEqual(request.timeoutInterval, 25)
@@ -115,7 +115,7 @@ final class VoiceEntryServiceTests: XCTestCase {
 
         let credentialsStore = StubCredentialsStore(
             credentials: VoiceAPICredentials(
-                baseURL: URL(string: "https://finup.igorpr.com")!,
+                baseURL: URL(string: "https://finup.example.com")!,
                 token: "token-abc"
             )
         )
@@ -152,7 +152,7 @@ final class VoiceEntryServiceTests: XCTestCase {
 
         let credentialsStore = StubCredentialsStore(
             credentials: VoiceAPICredentials(
-                baseURL: URL(string: "https://finup.igorpr.com")!,
+                baseURL: URL(string: "https://finup.example.com")!,
                 token: "token-abc"
             )
         )
@@ -179,7 +179,7 @@ final class VoiceEntryServiceTests: XCTestCase {
         }
         let client = HTTPVoiceAPIClient(
             credentialsStore: StubCredentialsStore(
-                credentials: VoiceAPICredentials(baseURL: URL(string: "https://finup.igorpr.com")!, token: "tok")
+                credentials: VoiceAPICredentials(baseURL: URL(string: "https://finup.example.com")!, token: "tok")
             ),
             session: session
         )
@@ -203,7 +203,7 @@ final class VoiceEntryServiceTests: XCTestCase {
         }
         let client = HTTPVoiceAPIClient(
             credentialsStore: StubCredentialsStore(
-                credentials: VoiceAPICredentials(baseURL: URL(string: "https://finup.igorpr.com")!, token: "tok")
+                credentials: VoiceAPICredentials(baseURL: URL(string: "https://finup.example.com")!, token: "tok")
             ),
             session: session
         )
@@ -219,7 +219,7 @@ final class VoiceEntryServiceTests: XCTestCase {
     }
 
     func testAPIClientMapsStatusCodesSizeLimitAndCancellation() async throws {
-        let credentials = VoiceAPICredentials(baseURL: URL(string: "https://finup.igorpr.com")!, token: "tok")
+        let credentials = VoiceAPICredentials(baseURL: URL(string: "https://finup.example.com")!, token: "tok")
         let cases: [(Int, VoiceAPIError)] = [
             (401, .unauthorized),
             (413, .audioTooLarge),
@@ -475,7 +475,7 @@ final class VoiceEntryServiceTests: XCTestCase {
 
     func testHeaderHygieneRejectsNewlinesAndRedirectDelegateBlocksRedirects() async throws {
         // (b) mimeType with newline rejected with .unsupportedMediaType
-        let credentials = VoiceAPICredentials(baseURL: URL(string: "https://finup.igorpr.com")!, token: "tok")
+        let credentials = VoiceAPICredentials(baseURL: URL(string: "https://finup.example.com")!, token: "tok")
         let session = MockURLSession()
         session.handler = { _ in
             XCTFail("Session must not be called when mimeType contains newline")
@@ -498,7 +498,7 @@ final class VoiceEntryServiceTests: XCTestCase {
             environment: [:],
             infoDictionary: [:]
         )
-        let corruptedJSON = #"{"baseURL":"https://finup.igorpr.com","token":"tok_abc\r\nX-Evil: 1"}"#
+        let corruptedJSON = #"{"baseURL":"https://finup.example.com","token":"tok_abc\r\nX-Evil: 1"}"#
         XCTAssertThrowsError(try store.decodeCredentials(from: Data(corruptedJSON.utf8))) { error in
             XCTAssertEqual(error as? VoiceAPIError, .missingConfiguration)
         }
@@ -507,7 +507,7 @@ final class VoiceEntryServiceTests: XCTestCase {
         let delegate = NoRedirectSessionDelegate()
         let ephemeralSession = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
         defer { ephemeralSession.invalidateAndCancel() }
-        let originalURL = URL(string: "https://finup.igorpr.com/v1/voice-entries")!
+        let originalURL = URL(string: "https://finup.example.com/v1/voice-entries")!
         let redirectURL = URL(string: "http://evil.example.com/v1/voice-entries")!
         let task = ephemeralSession.dataTask(with: originalURL)
         let response = HTTPURLResponse(
