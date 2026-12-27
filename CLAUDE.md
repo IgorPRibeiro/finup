@@ -5,7 +5,6 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 ## Regras do projeto
 
 - Alvo de deploy: sempre o iOS mais recente (hoje 27.0). UI nova em SwiftUI com Liquid Glass; sem `#available` para versões antigas.
-- Projeto **pessoal**: não usar contas, recursos, repositórios ou configurações da Globalsys.
 - Sem intermediário de integração bancária. Open Finance direto não é viável sem participação regulada; usar importação OFX/CSV até existir API oficial elegível por banco.
 - Nunca apagar/recriar o store do Core Data nem mudar chaves de dedupe sem autorização.
 - Testes no simulador com dados sintéticos e bundle id separado (não misturar com dados reais).
@@ -26,7 +25,7 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo); estorno abate o gasto.
 - `finup/Services/TransferMatcher.swift` — regras de transferência própria, pagamento de fatura e estorno (no cartão, todo crédito que não é pagamento). Recalculadas a cada importação, exceto o que foi marcado à mão (`transferSetByUser`).
 - `api/` — finup-api (Node 26, sem deps): transcrição por voz via OpenRouter e dados do Finup Web em SQLite (`src/db.js`, `src/auth.js`; conta criada com `src/create-user.js`); `npm test` em `api/`. Deploy: `.github/workflows/api.yml` → VM OCI (Docker Compose atrás do nginx do host, `api/nginx.conf`). Segredos só no `api/.env` da VM.
-- `web/` — Finup Web (Vite + React + TypeScript); decisões e contrato da API em `PLANO.md` (Marco 3). Deploy: integração da Vercel com o GitHub (`web/vercel.json`), `master` = produção; `.github/workflows/web.yml` só testa. Design em `~/Documents/projects/.maestri/shared/design-web/` (não versionado).
+- `web/` — Finup Web (Vite + React + TypeScript); decisões e contrato da API em `PLANO.md` (Marco 3). Deploy: integração da Vercel com o GitHub (`web/vercel.json`), `master` = produção; `.github/workflows/web.yml` só testa.
 - `finupTests/` — XCTests (parsers, dedupe, importer, SQLite reaberto, limite mensal).
 
 ## Verificação
@@ -39,7 +38,7 @@ xcodebuild test -project finup.xcodeproj -scheme finup \
 
 ## Simulador (QA)
 
-Scheme compartilhado `finup QA` (configuração QA: bundle `com.igorpr.finup.qa`, DEBUG, já passa `-seedDemoData`). O seed (`finup/Persistence/DemoData.swift`) só roda em bundle `.qa` e importa 6 meses sintéticos pelo importador CSV real. No Maestri, relançar via `maestri portal launch` para os toques funcionarem.
+Scheme compartilhado `finup QA` (configuração QA: bundle `com.igorpr.finup.qa`, DEBUG, já passa `-seedDemoData`). O seed (`finup/Persistence/DemoData.swift`) só roda em bundle `.qa` e importa 6 meses sintéticos pelo importador CSV real.
 
 ## Limitações conhecidas
 

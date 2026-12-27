@@ -1,0 +1,48 @@
+name: Bug
+description: Algo não funciona como deveria.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Nunca anexe extrato real nem dados pessoais
+        Esta issue é pública. Não envie arquivos OFX ou CSV do seu banco, capturas com valores reais, nomes, contas, tokens ou senhas. Use dados inventados.
+
+        Falha de segurança não vai em issue: veja o `SECURITY.md`.
+  - type: dropdown
+    id: parte
+    attributes:
+      label: Parte
+      options:
+        - iOS
+        - Web
+        - API
+    validations:
+      required: true
+  - type: textarea
+    id: ocorrido
+    attributes:
+      label: O que aconteceu
+      description: O que você esperava e o que ocorreu.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduzir
+    attributes:
+      label: Como reproduzir
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão
+      description: Commit, além do iOS ou do navegador usado.
+    validations:
+      required: true
+  - type: checkboxes
+    id: dados
+    attributes:
+      label: Confirmação
+      options:
+        - label: Não anexei extrato real nem dados pessoais.
+          required: true
