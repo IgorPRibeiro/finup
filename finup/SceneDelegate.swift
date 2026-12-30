@@ -18,7 +18,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let persistence = PersistenceController.shared
-        let store = FinanceStore(context: persistence.container.viewContext)
+        let store = FinanceStore(context: persistence.container.viewContext, account: .shared)
         let host = UIHostingController(rootView: RootView(store: store, onImport: {}))
         // The coordinator presents the picker and the import sheet from the
         // root; the closure keeps it alive and it only holds `host` weakly.

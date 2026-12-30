@@ -2,5 +2,7 @@
 // Sobrescreva localmente em Config/Secrets.local.xcconfig (ignorado pelo git).
 FINUP_API_BASE_URL =
 FINUP_DEBUG_API_TOKEN =
+// Endereço do site (web), só para preencher a tela Entrar.
+FINUP_SITE_URL =
 
 #include? "Secrets.local.xcconfig"

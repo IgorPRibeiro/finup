@@ -5,15 +5,21 @@
 
 import SwiftUI
 
-/// Limite diário. ponytail: UI only; there is no limit storage yet, so the
-/// value lives in this screen and "Salvar" is disabled. Today's spending is real.
+/// Limite diário. ponytail: saving is not wired yet (#21), so the value lives in
+/// this screen (starting at the account's) and "Salvar" is disabled.
 struct DailyLimitView: View {
     let store: FinanceStore
-    @State private var limit = 100
+    @State private var limit: Int
     @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 60
 
     private static let step = 10
     private static let presets = [50, 100, 150, 200, 250]
+
+    init(store: FinanceStore) {
+        self.store = store
+        let cents = store.usesAccount ? store.account?.state?.settings.dailyLimitCents ?? 0 : 0
+        _limit = State(initialValue: cents > 0 ? (cents + 50) / 100 : 100)
+    }
 
     var body: some View {
         ScrollView {
@@ -94,15 +100,7 @@ struct DailyLimitView: View {
                 Text(ImportFormat.money(spent)).fontWeight(.semibold).monospacedDigit()
             }
             .font(.subheadline)
-            GeometryReader { proxy in
-                Capsule().fill(Theme.raised)
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(status.color)
-                            .frame(width: proxy.size.width * status.fraction)
-                    }
-            }
-            .frame(height: 10)
-            .accessibilityHidden(true)
+            LimitBar(fraction: status.fraction, color: status.color)
             Text(status.text).font(.subheadline.weight(.semibold))
         }
         .card(radius: 20)
@@ -115,6 +113,23 @@ struct DailyLimitView: View {
         if spent > limit {
             return ("Com esse limite, hoje você já passou \(ImportFormat.money(spent - limit))", 1, Theme.red)
         }
-        return ("Com esse limite, restam \(ImportFormat.money(limit - spent)) hoje", min(ratio, 1), ratio >= 0.8 ? Theme.orange : Theme.green)
+        return ("Com esse limite, restam \(ImportFormat.money(limit - spent)) hoje", min(max(ratio, 0), 1), ratio >= 0.8 ? Theme.orange : Theme.green)
+    }
+}
+
+/// Progress bar of the daily limit; the text next to it says the numbers.
+struct LimitBar: View {
+    let fraction: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { proxy in
+            Capsule().fill(Theme.raised)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(color).frame(width: proxy.size.width * fraction)
+                }
+        }
+        .frame(height: 10)
+        .accessibilityHidden(true)
     }
 }

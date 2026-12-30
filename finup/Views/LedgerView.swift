@@ -5,14 +5,14 @@
 
 import SwiftUI
 
-/// Extrato: one month at a time, balance, (future) categories and the
-/// movements grouped by day.
+/// Extrato: one month at a time, balance, spending per category (account only)
+/// and the movements grouped by day.
 struct LedgerView: View {
     let store: FinanceStore
     /// First day of the month shown; `nil` = month of the latest movement.
     @Binding var selectedMonth: Date?
     @Binding var filter: Filter
-    /// Bank name shown; `nil` = all banks.
+    /// Bank id shown (the name without an account); `nil` = all banks.
     @Binding var bank: String?
     @State private var query = ""
     @State private var searching = false
@@ -21,7 +21,8 @@ struct LedgerView: View {
     enum Filter: String, CaseIterable { case all = "Todos", income = "Entradas", spending = "Saídas" }
 
     /// The chosen bank, or `nil` when it no longer exists.
-    private var activeBank: String? { bank.flatMap { store.banks.contains($0) ? $0 : nil } }
+    private var activeBank: String? { bank.flatMap { id in store.banks.contains { $0.id == id } ? id : nil } }
+    private var bankName: String { store.banks.first { $0.id == activeBank }?.name ?? "Todos os bancos" }
 
     private var month: Date { selectedMonth ?? Self.monthStart(store.reference) }
 
@@ -34,6 +35,9 @@ struct LedgerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                if let account = store.account, store.usesAccount {
+                    AccountStatusView(account: account)
+                }
                 monthSwitcher
                 bankPicker
                 balance
@@ -69,6 +73,7 @@ struct LedgerView: View {
         }
         .contentMargins(.bottom, 120, for: .scrollContent)
         .background(Theme.background)
+        .refreshable { await store.refresh() }
     }
 
     private func matches(_ movement: Movement) -> Bool {
@@ -136,7 +141,8 @@ struct LedgerView: View {
 
     private var monthSwitcher: some View {
         let first = store.movements.last.map { Self.monthStart($0.date) }
-        let last = Self.monthStart(store.reference)
+        // The account may hold movements dated after today.
+        let last = Self.monthStart(max(store.reference, store.movements.first?.date ?? store.reference))
         return HStack {
             monthButton("chevron.left", "Mês anterior", enabled: first.map { month > $0 } ?? false, step: -1)
             Spacer()
@@ -155,11 +161,11 @@ struct LedgerView: View {
             Menu {
                 Picker("Banco", selection: $bank) {
                     Text("Todos os bancos").tag(String?.none)
-                    ForEach(store.banks, id: \.self) { Text($0).tag(String?.some($0)) }
+                    ForEach(store.banks) { Text($0.name).tag(String?.some($0.id)) }
                 }
             } label: {
                 HStack {
-                    Text(activeBank ?? "Todos os bancos").font(.subheadline.weight(.semibold))
+                    Text(bankName).font(.subheadline.weight(.semibold))
                     Spacer()
                     Image(systemName: "chevron.up.chevron.down").font(.footnote)
                 }
@@ -170,7 +176,7 @@ struct LedgerView: View {
             }
             .foregroundStyle(.white)
             .accessibilityLabel("Banco")
-            .accessibilityValue(activeBank ?? "Todos os bancos")
+            .accessibilityValue(bankName)
         }
     }
 
@@ -196,7 +202,7 @@ struct LedgerView: View {
 
     private var balance: some View {
         let balance = SpendingSummary.monthBalance(
-            activeBank == nil ? store.points : FinanceStore.points(store.movements.filter { $0.bankName == activeBank }),
+            activeBank == nil ? store.points : FinanceStore.points(store.movements.filter { $0.bankKey == activeBank }),
             containing: month)
         let monthName = ImportFormat.month(month).components(separatedBy: " ").first?.lowercased() ?? ""
         return VStack(alignment: .leading, spacing: 16) {
@@ -247,9 +253,40 @@ struct LedgerView: View {
     private var categories: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Para onde foi o dinheiro").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-            UnavailableNote(text: "As categorias ainda não existem no Finup. Quando existirem, os gastos do mês aparecem aqui por categoria.")
+            if store.usesAccount {
+                categoryList
+            } else {
+                UnavailableNote(text: "Entre na conta para ver os gastos por categoria.")
+            }
         }
         .card()
+    }
+
+    @ViewBuilder private var categoryList: some View {
+        let sums = FinanceStore.spentByCategory(store.movements, inMonthOf: month, bank: activeBank)
+        let total = sums.reduce(Decimal(0)) { $0 + $1.spent }
+        if sums.isEmpty {
+            Text("Nenhum gasto neste mês.").font(.subheadline).foregroundStyle(Theme.secondary)
+        }
+        ForEach(sums, id: \.category.id) { item in
+            let share = (item.spent / total as NSDecimalNumber).doubleValue
+            let tint = Color(hexString: item.category.color)
+            VStack(alignment: .leading, spacing: 8) {
+                AdaptiveRow(spacing: 8) {
+                    Label {
+                        Text(item.category.name)
+                    } icon: {
+                        Image(systemName: CategorySymbol.name(item.category.icon)).foregroundStyle(tint)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("\(ImportFormat.money(item.spent)) · \(share.formatted(.percent.precision(.fractionLength(0)).locale(ImportFormat.locale)))")
+                        .monospacedDigit()
+                }
+                .font(.subheadline)
+                LimitBar(fraction: share, color: tint)
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private func dayGroup(_ day: Date, _ items: [Movement]) -> some View {
@@ -267,11 +304,16 @@ struct LedgerView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, movement in
-                    MovementRow(movement: movement, meta: movement.source, badge: movement.isTransfer ? "Transferência" : movement.isRefund ? "Estorno" : movement.isVoiceEntry ? "Voz" : "Importado")
+                    MovementRow(movement: movement,
+                                meta: movement.category.map { "\($0.name) · \(movement.source)" } ?? movement.source,
+                                badge: movement.isTransfer ? "Transferência" : movement.isRefund ? "Estorno" : movement.isManual ? "Manual" : movement.isVoiceEntry ? "Voz" : "Importado")
                         .contextMenu {
-                            Button(movement.isTransfer ? "Não é transferência" : "Marcar como transferência",
-                                   systemImage: "arrow.left.arrow.right") {
-                                store.setTransfer(movement, !movement.isTransfer)
+                            // Writing to the account comes with #61.
+                            if !store.usesAccount {
+                                Button(movement.isTransfer ? "Não é transferência" : "Marcar como transferência",
+                                       systemImage: "arrow.left.arrow.right") {
+                                    store.setTransfer(movement, !movement.isTransfer)
+                                }
                             }
                         }
                         .overlay(alignment: .top) {

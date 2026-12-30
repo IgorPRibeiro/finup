@@ -11,7 +11,7 @@ final class RedesignLogicTests: XCTestCase {
     }
 
     private func movement(_ date: Date, _ amount: Decimal, batch: UUID, importedAt: Date = .now) -> Movement {
-        Movement(id: NSManagedObjectID(), date: date, amount: amount, title: "x", bankName: "Banco",
+        Movement(id: .local(NSManagedObjectID()), date: date, amount: amount, title: "x", bankName: "Banco",
                  accountLabel: "Conta", batchID: batch, importedAt: importedAt)
     }
 
@@ -42,7 +42,7 @@ final class RedesignLogicTests: XCTestCase {
     func testDaysFilterByBank() {
         let d = day(2026, 11, 9)
         func m(_ bank: String) -> Movement {
-            Movement(id: NSManagedObjectID(), date: d, amount: -1, title: "x", bankName: bank,
+            Movement(id: .local(NSManagedObjectID()), date: d, amount: -1, title: "x", bankName: bank,
                      accountLabel: "Conta", batchID: UUID(), importedAt: .now)
         }
         let all = [m("Nubank"), m("Itaú"), m("Nubank")]
@@ -104,7 +104,7 @@ final class RedesignLogicTests: XCTestCase {
         XCTAssertEqual(ManualEntryView.categoryOptions(.expense).first?.name, "Alimentação")
         XCTAssertEqual(ManualEntryView.categoryOptions(.income).map(\.name).suffix(3), ["Presente", "Reembolso", "Outros"])
         func movement(_ bank: String, batch: UUID = UUID()) -> Movement {
-            Movement(id: NSManagedObjectID(), date: .now, amount: -1, title: "x", bankName: bank,
+            Movement(id: .local(NSManagedObjectID()), date: .now, amount: -1, title: "x", bankName: bank,
                      accountLabel: nil, batchID: batch, importedAt: .now)
         }
         let banks = ManualEntryView.importedBanks([movement("Meu Banco"), movement("Voz", batch: VoiceBatchConstants.batchID), movement("")])

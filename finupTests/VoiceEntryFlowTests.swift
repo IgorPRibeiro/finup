@@ -224,7 +224,7 @@ final class VoiceEntryFlowTests: XCTestCase {
         let day = utcDay(2026, 11, 17)
 
         let voiceMovement = Movement(
-            id: NSManagedObjectID(),
+            id: .local(NSManagedObjectID()),
             date: day,
             amount: -45,
             title: "Padaria",
@@ -234,7 +234,7 @@ final class VoiceEntryFlowTests: XCTestCase {
             importedAt: Date()
         )
         let statementMovement = Movement(
-            id: NSManagedObjectID(),
+            id: .local(NSManagedObjectID()),
             date: day,
             amount: -120,
             title: "Mercado",

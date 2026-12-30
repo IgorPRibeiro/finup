@@ -157,11 +157,11 @@ struct RootView: View {
 
     enum Tab: String, CaseIterable { case home = "Início", ledger = "Extrato" }
 
-    var body: some View {
+    private var shell: some View {
         NavigationStack(path: $path) {
             Group {
                 switch tab {
-                case .home: HomeView(store: store, open: { path.append($0) }, showLedger: { tab = .ledger }, openVoice: { entry = .voice })
+                case .home: HomeView(store: store, open: { path.append($0) }, showLedger: { tab = .ledger }, openVoice: { entry = .voice }, openAccount: { entry = .account })
                 case .ledger: LedgerView(store: store, selectedMonth: $ledgerMonth, filter: $ledgerFilter, bank: $ledgerBank)
                 }
             }
@@ -205,11 +205,24 @@ struct RootView: View {
             }
         }
         .animation(.smooth(duration: 0.25), value: path.isEmpty)
+    }
+
+    var body: some View {
+        // The sheet hangs on this outer container, so a session that expires
+        // while a form is open keeps the form and what was typed.
+        ZStack {
+            if let account = store.account, account.isExpired {
+                LoginView(account: account)
+            } else {
+                shell
+            }
+        }
         .sheet(item: $entry) { sheet in
             switch sheet {
             case .income: ManualEntryView(store: store, kind: .income)
             case .expense: ManualEntryView(store: store, kind: .expense)
             case .voice: VoiceEntryView()
+            case .account: AccountView(store: store)
             }
         }
         .background(Theme.background)
@@ -234,7 +247,7 @@ struct RootView: View {
 }
 
 enum EntrySheet: Identifiable {
-    case income, expense, voice
+    case income, expense, voice, account
     var id: Self { self }
 }
 
