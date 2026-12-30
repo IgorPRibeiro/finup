@@ -51,6 +51,14 @@ struct AccountAPI: Sendable {
         return state
     }
 
+    /// Returns the ids the server skipped (their `dedupeKey` already exists).
+    func change(site: URL, cookie: String, changes: AccountChanges) async throws -> Set<String> {
+        let (data, _) = try await send("POST", "changes", site: site, cookie: cookie, body: changes.body())
+        guard let reply = try? JSONDecoder().decode([String: [String]].self, from: data), let skipped = reply["skipped"]
+        else { throw AccountError.serverDown }
+        return Set(skipped)
+    }
+
     func signOut(site: URL, cookie: String) async throws {
         _ = try await send("DELETE", "session", site: site, cookie: cookie)
     }

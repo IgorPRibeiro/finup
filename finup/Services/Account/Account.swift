@@ -13,7 +13,7 @@ struct AccountCredentials: Codable, Equatable, Sendable {
     var cookie: String?
 }
 
-/// The web account the app reads from. Without one, the app stays on Core Data.
+/// The web account the app reads from and writes to. Without one, the app stays on Core Data.
 @MainActor
 @Observable
 final class Account {
@@ -111,6 +111,27 @@ final class Account {
         }
     }
 
+    /// Writes on top of the server's CURRENT state, so a stale copy never
+    /// overwrites what changed on the site. Returns the ids the server skipped.
+    func commit(_ build: @escaping @MainActor (AccountState) throws -> AccountChanges) async throws -> Set<String> {
+        try await serialized { [self] in
+            guard let credentials, let cookie = credentials.cookie else { throw AccountError.expired }
+            do {
+                let fresh = try await api.load(site: credentials.site, cookie: cookie)
+                refreshError = nil
+                confirm(fresh)
+                let changes = try build(fresh)
+                guard !changes.isEmpty else { return [] }
+                let skipped = try await api.change(site: credentials.site, cookie: cookie, changes: changes)
+                confirm(fresh.applying(changes, skipping: skipped))
+                return skipped
+            } catch AccountError.expired {
+                expire()
+                throw AccountError.expired
+            }
+        }
+    }
+
     /// Removes the session and the cached reading; Core Data is never touched.
     func signOut() async throws {
         try await serialized { [self] in
@@ -150,13 +171,13 @@ final class Account {
     }
 
     /// One operation at a time, so an older reading never lands after a newer change.
-    private func serialized(_ work: @escaping @MainActor () async throws -> Void) async throws {
+    private func serialized<T: Sendable>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
         let previous = queue
         let task = Task { @MainActor in
             await previous?.value
-            try await work()
+            return try await work()
         }
         queue = Task { _ = await task.result }
-        try await task.value
+        return try await task.value
     }
 }
