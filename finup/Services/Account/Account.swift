@@ -181,3 +181,32 @@ final class Account {
         return try await task.value
     }
 }
+
+extension Account {
+    /// An entry typed or spoken. `id` comes from the form, so a retry replaces
+    /// instead of duplicating. An empty name takes the category's.
+    func saveManualEntry(id: UUID, date: Date, name: String, categoryID: String, bankID: String, cents: Int) async throws {
+        let id = id.uuidString.lowercased()
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let skipped = try await commit { state in
+            guard state.banks.contains(where: { $0.id == bankID }) else { throw AccountWriteProblem.bankGone }
+            guard let category = state.categories.first(where: { $0.id == categoryID }) else { throw AccountWriteProblem.categoryGone }
+            var changes = AccountChanges()
+            changes.put.transactions = [AccountTransaction(
+                id: id, date: date.formatted(.iso8601.year().month().day()),
+                name: AccountImport.name(name.isEmpty ? category.name : name), categoryId: categoryID, bankId: bankID,
+                cents: cents, source: .manual, isTransfer: false, transferSetByUser: false, dedupeKey: nil)]
+            return changes
+        }
+        if skipped.contains(id) { throw AccountError.rejected }
+    }
+
+    /// 0 removes the limit. The month budget is the one the site has now.
+    func saveDailyLimit(_ cents: Int) async throws {
+        _ = try await commit { state in
+            var changes = AccountChanges()
+            changes.settings = AccountSettings(dailyLimitCents: cents, monthBudgetCents: state.settings.monthBudgetCents)
+            return changes
+        }
+    }
+}

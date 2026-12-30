@@ -154,6 +154,8 @@ struct RootView: View {
     @State private var ledgerMonth: Date?
     @State private var ledgerBank: String?
     @State private var ledgerFilter: LedgerView.Filter = .all
+    /// Kept here so a limit not yet saved survives an expired session.
+    @State private var limitDraft: Int?
 
     enum Tab: String, CaseIterable { case home = "Início", ledger = "Extrato" }
 
@@ -161,7 +163,7 @@ struct RootView: View {
         NavigationStack(path: $path) {
             Group {
                 switch tab {
-                case .home: HomeView(store: store, open: { path.append($0) }, showLedger: { tab = .ledger }, openVoice: { entry = .voice }, openAccount: { entry = .account })
+                case .home: HomeView(store: store, open: { limitDraft = nil; path.append($0) }, showLedger: { tab = .ledger }, openVoice: { entry = .voice }, openAccount: { entry = .account })
                 case .ledger: LedgerView(store: store, selectedMonth: $ledgerMonth, filter: $ledgerFilter, bank: $ledgerBank)
                 }
             }
@@ -175,7 +177,7 @@ struct RootView: View {
                         tab = .ledger
                     }
                 case .dailyLimit:
-                    DailyLimitView(store: store)
+                    DailyLimitView(store: store, edited: $limitDraft)
                 }
             }
         }
