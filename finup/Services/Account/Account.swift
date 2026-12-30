@@ -113,14 +113,14 @@ final class Account {
 
     /// Writes on top of the server's CURRENT state, so a stale copy never
     /// overwrites what changed on the site. Returns the ids the server skipped.
-    func commit(_ build: @escaping @MainActor (AccountState) throws -> AccountChanges) async throws -> Set<String> {
+    func commit(_ build: @escaping @MainActor (AccountState) async throws -> AccountChanges) async throws -> Set<String> {
         try await serialized { [self] in
             guard let credentials, let cookie = credentials.cookie else { throw AccountError.expired }
             do {
                 let fresh = try await api.load(site: credentials.site, cookie: cookie)
                 refreshError = nil
                 confirm(fresh)
-                let changes = try build(fresh)
+                let changes = try await build(fresh)
                 guard !changes.isEmpty else { return [] }
                 let skipped = try await api.change(site: credentials.site, cookie: cookie, changes: changes)
                 confirm(fresh.applying(changes, skipping: skipped))
