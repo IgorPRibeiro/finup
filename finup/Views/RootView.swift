@@ -163,7 +163,7 @@ struct RootView: View {
         NavigationStack(path: $path) {
             Group {
                 switch tab {
-                case .home: HomeView(store: store, open: { limitDraft = nil; path.append($0) }, showLedger: { tab = .ledger }, openVoice: { entry = .voice }, openAccount: { entry = .account })
+                case .home: HomeView(store: store, open: { limitDraft = nil; path.append($0) }, showLedger: { tab = .ledger }, openVoice: { entry = .voice }, openAccount: { entry = .account }, openUpload: { entry = .upload })
                 case .ledger: LedgerView(store: store, selectedMonth: $ledgerMonth, filter: $ledgerFilter, bank: $ledgerBank)
                 }
             }
@@ -225,6 +225,8 @@ struct RootView: View {
             case .expense: ManualEntryView(store: store, kind: .expense)
             case .voice: VoiceEntryView(flow: VoiceEntryFlow(account: store.account))
             case .account: AccountView(store: store)
+            case .upload:
+                if let account = store.account { LocalUploadView(store: store, account: account) }
             }
         }
         // Out here so it survives the switch to Entrar on an expired session.
@@ -255,7 +257,7 @@ struct RootView: View {
 }
 
 enum EntrySheet: Identifiable {
-    case income, expense, voice, account
+    case income, expense, voice, account, upload
     var id: Self { self }
 }
 

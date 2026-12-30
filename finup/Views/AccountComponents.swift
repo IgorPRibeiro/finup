@@ -71,11 +71,13 @@ struct AccountErrorNote: View {
     let account: Account
     let message: String
     let isExpired: Bool
+    /// What can be done after signing in again.
+    var retry = "salvar"
     @State private var signingIn = false
 
     private var signedInAgain: Bool { account.credentials?.cookie != nil }
     private var shown: String {
-        isExpired && signedInAgain ? "Você entrou de novo. Já pode salvar." : message
+        isExpired && signedInAgain ? "Você entrou de novo. Já pode \(retry)." : message
     }
 
     var body: some View {

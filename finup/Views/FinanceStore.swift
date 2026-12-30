@@ -78,7 +78,7 @@ final class FinanceStore {
     private(set) var usesAccount = false
     /// A transfer mark the account did not take; shown as an alert.
     var writeError: String?
-    /// With an account: movements that exist only on this iPhone.
+    /// With an account: movements that exist only on this iPhone, not yet sent.
     private(set) var localOnlyCount = 0
     private(set) var spentToday: Decimal = 0
     /// The user's local day (UTC midnight); refreshed on reload, so "Hoje"
@@ -86,11 +86,14 @@ final class FinanceStore {
     private(set) var today = FinanceStore.today()
 
     let account: Account?
-    @ObservationIgnored private let context: NSManagedObjectContext
+    @ObservationIgnored let context: NSManagedObjectContext
+    /// Where the upload mark is kept.
+    @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
-    init(context: NSManagedObjectContext, account: Account? = nil) {
+    init(context: NSManagedObjectContext, account: Account? = nil, defaults: UserDefaults = .standard) {
         self.context = context
+        self.defaults = defaults
         self.account = account
         reload()
         // Block observers (not an async sequence) so a post right after
@@ -132,9 +135,7 @@ final class FinanceStore {
         banks = account.state?.banks.map { BankOption(id: $0.id, name: $0.name) } ?? []
         balances = account.state.map(Self.balances) ?? []
         spentToday = Self.spent(on: today, in: movements)
-        let storeOpen = context.persistentStoreCoordinator?.persistentStores.isEmpty == false
-        let request = NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")
-        localOnlyCount = storeOpen ? (try? context.count(for: request)) ?? 0 : 0
+        localOnlyCount = UploadMark.unsent(context, for: account.credentials, in: defaults)
     }
 
     private func reloadLocal() {
