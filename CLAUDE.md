@@ -17,13 +17,14 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - `finup/Controllers/StatementImportCoordinator.swift` — fluxo: banco + conta/cartão → seletor de arquivo → revisão → salvar.
 - `finup/SceneDelegate.swift` — janela com `RootView` (SwiftUI) e o coordinator de importação.
 - `finup/Views/RootView.swift` — tema "Finup — Dark", barra flutuante Início/Extrato e menu + em Liquid Glass.
-- `finup/Views/FinanceStore.swift` — dados das telas: a conta quando há uma, senão o Core Data (só grava a marcação manual de transferência, sem conta); recarrega em `StatementImported` e `Account.changed`.
-- `finup/Services/Account/` — conta do Finup Web (só leitura): API pelo endereço do site, cookie no Keychain (`KeychainItem`, também usado pela voz), última leitura em `AccountCache`; decisões no `PLANO.md` (Marco 4).
-- `finup/Views/LoginView.swift`, `AccountView.swift`, `AccountComponents.swift` — Entrar, Conta, estado da atualização, saldos e ícones de categoria.
+- `finup/Views/FinanceStore.swift` — dados das telas: a conta quando há uma, senão o Core Data (só grava a marcação manual de transferência, no mesmo lugar de onde lê); recarrega em `StatementImported` e `Account.changed`.
+- `finup/Services/Account/` — conta do Finup Web (leitura e gravação por `Account.commit`; com conta, nada é gravado no Core Data): API pelo endereço do site, cookie no Keychain (`KeychainItem`, também usado pela voz), última leitura em `AccountCache`; decisões no `PLANO.md` (Marco 4).
+- `finup/Views/LoginView.swift`, `AccountView.swift`, `AccountComponents.swift` — Entrar, Conta, estado da atualização, erro de gravação, saldos e ícones de categoria.
+- `finup/Views/NewBankView.swift` — novo banco da conta e o seletor de banco usado na importação e na voz.
 - `finup/Views/HomeView.swift`, `LedgerView.swift`, `ImportHubView.swift` — Início, Extrato, Importar (dados reais).
 - `finup/Services/BankList.swift` + `finup/Views/MyBanksView.swift` — lista "Meus bancos" (UserDefaults `myBanks`) usada nos seletores de banco; "Editar bancos…" abre a tela.
 - `finup/Views/ManualEntryView.swift`, `DailyLimitView.swift` — receita/gasto manual e limite: só UI (sem persistência ainda).
-- `finup/Views/VoiceEntryView.swift` + `finup/Services/Voice/` — gravação (≤ 15 s), envio à finup-api, revisão editável e gravação no Core Data; URL/token no Keychain (tela "Configurar API").
+- `finup/Views/VoiceEntryView.swift` + `finup/Services/Voice/` — gravação (≤ 15 s), envio à finup-api, revisão editável e gravação no Core Data ou na conta (com banco e categoria); URL/token no Keychain (tela "Configurar API").
 - `finup/Services/SpendingSummary.swift` — agregação pura (UTC, semanas pt_BR começando no domingo); estorno abate o gasto.
 - `finup/Services/TransferMatcher.swift` — regras de transferência própria, pagamento de fatura e estorno (no cartão, todo crédito que não é pagamento). Recalculadas a cada importação, exceto o que foi marcado à mão (`transferSetByUser`).
 - `api/` — finup-api (Node 26, sem deps): transcrição por voz via OpenRouter e dados do Finup Web em SQLite (`src/db.js`, `src/auth.js`; conta criada com `src/create-user.js`); `npm test` em `api/`. Deploy: `.github/workflows/api.yml` → VM OCI (Docker Compose atrás do nginx do host, `api/nginx.conf`). Segredos só no `api/.env` da VM.

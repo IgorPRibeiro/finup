@@ -159,9 +159,13 @@ A conta do site passa a ser a fonte dos dados do app.
 - **Última leitura no aparelho** (`Application Support/Conta/estado.json`, proteção completa, fora do backup), para abrir sem internet, com a hora da atualização.
 - **Sessão vencida** volta para Entrar sem apagar nada; ali, "Sair da conta" volta aos dados do iPhone, mesmo que o site não exista mais. **Sair** apaga o cookie e a cópia da conta, nunca o Core Data.
 - **Totais** com os mesmos critérios de `web/src/lib/summary.ts`; o mês mostrado é o de hoje, como no site.
+- **Com conta, grava só na conta** (importação, voz, marcação de transferência e novo banco); sem conta, só no Core Data. A escolha é feita ao abrir o fluxo: se a sessão vencer no meio, o erro aparece no formulário, com "Entrar", e nada vai para o iPhone.
+- **Ler antes de gravar**: cada gravação lê o estado atual do servidor e monta a mudança sobre ele, para não desfazer o que mudou no site.
+- **Tentar de novo não duplica**: os ids nascem com o formulário (ou a revisão) e a importação descarta as chaves que a leitura já traz.
+- **Importação na conta** segue o site: arquivo inteiro (sem corte por mês), mesma chave de repetido, categoria sugerida (trocar na revisão ainda não há no app).
 
 ### Etapas
 
 1. Ler a conta ([#5](https://github.com/IgorPRibeiro/finup/issues/5)).
-2. Gravar na conta ([#61](https://github.com/IgorPRibeiro/finup/issues/61)). Até lá, importação e voz continuam salvando só no iPhone.
+2. Gravar na conta ([#61](https://github.com/IgorPRibeiro/finup/issues/61)). Lançamento manual e limite diário ficam para [#20](https://github.com/IgorPRibeiro/finup/issues/20) e [#21](https://github.com/IgorPRibeiro/finup/issues/21).
 3. Enviar para a conta o que está no iPhone ([#62](https://github.com/IgorPRibeiro/finup/issues/62)).
