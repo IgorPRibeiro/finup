@@ -34,6 +34,9 @@ extension AccountState {
         return result
     }
 
+    /// The bank a form starts with: the main one, else the first.
+    var defaultBankID: String? { (banks.first(where: \.main) ?? banks.first)?.id }
+
     var cardBankIDs: Set<String> { Set(banks.filter { $0.type == .card }.map(\.id)) }
 }
 

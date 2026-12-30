@@ -9,6 +9,7 @@ import SwiftUI
 struct AccountView: View {
     let store: FinanceStore
     @Environment(\.dismiss) private var dismiss
+    @State private var addingBank = false
 
     var body: some View {
         NavigationStack {
@@ -28,6 +29,10 @@ struct AccountView: View {
             .navigationTitle("Conta")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } } }
+            // Out here: an expired session swaps the list for Entrar, not the form.
+            .sheet(isPresented: $addingBank) {
+                if let account = store.account { NewBankView(account: account) }
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -49,6 +54,15 @@ struct AccountView: View {
             if !store.balances.isEmpty {
                 Section("Saldo nos bancos") {
                     BankBalanceList(balances: store.balances)
+                }
+                .listRowBackground(Theme.card)
+            }
+
+            if account.state != nil {
+                Section {
+                    Button { addingBank = true } label: {
+                        Label("Adicionar banco", systemImage: "plus").frame(minHeight: 44)
+                    }
                 }
                 .listRowBackground(Theme.card)
             }

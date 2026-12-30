@@ -29,6 +29,8 @@ enum StatementImportError: Error, Equatable {
     case noMonth
     /// The local store is not open (see `PersistenceController.loadError`).
     case storeUnavailable
+    /// There is an account, but no reading of it (device locked, or never loaded).
+    case accountUnavailable
 }
 
 /// Account a statement belongs to, when the file says so (OFX `BANKACCTFROM`/`CCACCTFROM`).

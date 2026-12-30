@@ -60,3 +60,29 @@ final class CoreDataVoiceEntryStore: VoiceEntrySaving, @unchecked Sendable {
         }
     }
 }
+
+/// Saves to the web account instead; the draft's id makes a retry replace, not duplicate.
+struct AccountVoiceEntryStore: VoiceEntrySaving {
+    let account: Account
+
+    func save(_ draft: VoiceEntryDraft) async throws {
+        guard draft.isValid, let bankID = draft.bankID, let categoryID = draft.categoryID else {
+            throw VoiceEntryStoreError.invalidDraft
+        }
+        var value = draft.signedAmount * 100
+        var cents = Decimal()
+        NSDecimalRound(&cents, &value, 0, .plain)
+        let item = AccountTransaction(
+            id: draft.id.uuidString.lowercased(), date: draft.date.formatted(.iso8601.year().month().day()),
+            name: AccountImport.name(draft.trimmedDescription), categoryId: categoryID, bankId: bankID,
+            cents: NSDecimalNumber(decimal: cents).intValue, source: .manual, isTransfer: false,
+            transferSetByUser: false, dedupeKey: nil)
+        let skipped = try await account.commit { state in
+            guard state.banks.contains(where: { $0.id == bankID }) else { throw AccountWriteProblem.bankGone }
+            var changes = AccountChanges()
+            changes.put.transactions = [item]
+            return changes
+        }
+        if skipped.contains(item.id) { throw AccountError.rejected }
+    }
+}

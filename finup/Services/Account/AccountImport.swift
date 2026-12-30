@@ -60,7 +60,7 @@ enum AccountImport {
     }
 
     /// Cut at 200 UTF-16 units, as `slice(0, 200).toWellFormed()`: a split pair becomes U+FFFD.
-    private static func name(_ description: String) -> String {
+    static func name(_ description: String) -> String {
         String(decoding: description.utf16.prefix(200), as: UTF16.self)
     }
 

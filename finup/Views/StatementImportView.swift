@@ -38,9 +38,15 @@ struct StatementImportView: View {
         case .working(let stage):
             ImportProgressView(stage: stage)
         case .form:
-            StatementAccountForm(flow: flow)
+            if let account = flow.account {
+                AccountImportForm(flow: flow, account: account)
+            } else {
+                StatementAccountForm(flow: flow)
+            }
         case .review(let preview):
             StatementReviewView(flow: flow, preview: preview)
+        case .accountReview(let review):
+            AccountReviewView(flow: flow, review: review)
         case .failed(let error):
             ImportErrorView(flow: flow, error: error)
         case .done(let count):
@@ -51,7 +57,11 @@ struct StatementImportView: View {
                     Image(systemName: "checkmark.circle").foregroundStyle(Theme.green)
                 }
             } description: {
-                Text(count == 1 ? "1 lançamento salvo." : "\(count) lançamentos salvos.")
+                if count == 0 && flow.account != nil {
+                    Text("Tudo isso já estava na conta.")
+                } else {
+                    Text(count == 1 ? "1 lançamento salvo." : "\(count) lançamentos salvos.")
+                }
             } actions: {
                 ImportPrimaryButton(title: "Concluir") { flow.onExit(.close) }
             }
@@ -68,7 +78,7 @@ struct StatementImportView: View {
         switch flow.phase {
         case .working: 0
         case .form: 1
-        case .review: 2
+        case .review, .accountReview: 2
         case .failed: Self.failedPhase
         case .done: Self.donePhase
         }
@@ -114,6 +124,7 @@ private struct ImportProgressView: View {
         case .parsing: "Interpretando lançamentos…"
         case .checkingDuplicates: "Procurando duplicados…"
         case .saving: "Salvando…"
+        case .sending: "Salvando na conta…"
         }
     }
 }
@@ -132,7 +143,7 @@ private struct ImportErrorView: View {
         } description: {
             Text(message)
         } actions: {
-            if error == .storeUnavailable {
+            if error == .storeUnavailable || error == .accountUnavailable {
                 ImportPrimaryButton(title: "Tentar de novo") { flow.retryStore() }
             } else {
                 ImportPrimaryButton(title: "Escolher outro arquivo") { flow.onExit(.pickAnother) }
@@ -142,12 +153,13 @@ private struct ImportErrorView: View {
 
     private var message: String {
         let text = error.map(StatementImportCoordinator.describe) ?? StatementImportCoordinator.describe(CancellationError())
-        return error == .storeUnavailable && flow.storeRetryFailed ? text + "\nAinda indisponível." : text
+        return (error == .storeUnavailable || error == .accountUnavailable) && flow.storeRetryFailed ? text + "\nAinda indisponível." : text
     }
 
     private var title: String {
         switch error {
         case .storeUnavailable: "Dados bloqueados"
+        case .accountUnavailable: "Conta indisponível"
         case .fileTooLarge, .tooManyTransactions: "Arquivo grande demais"
         case .unsupportedFormat, .emptyFile, .unreadableEncoding, .binaryFile: "Arquivo não reconhecido"
         case .dateOutOfRange: "Data fora do intervalo"
@@ -158,7 +170,7 @@ private struct ImportErrorView: View {
 
     private var symbol: String {
         switch error {
-        case .storeUnavailable: "lock"
+        case .storeUnavailable, .accountUnavailable: "lock"
         case .dateOutOfRange: "calendar.badge.exclamationmark"
         case .fileTooLarge, .tooManyTransactions, .unsupportedFormat, .emptyFile, .unreadableEncoding, .binaryFile: "doc"
         default: "exclamationmark.triangle"

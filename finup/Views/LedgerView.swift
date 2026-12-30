@@ -308,10 +308,11 @@ struct LedgerView: View {
                                 meta: movement.category.map { "\($0.name) · \(movement.source)" } ?? movement.source,
                                 badge: movement.isTransfer ? "Transferência" : movement.isRefund ? "Estorno" : movement.isManual ? "Manual" : movement.isVoiceEntry ? "Voz" : "Importado")
                         .contextMenu {
-                            // Writing to the account comes with #61.
-                            if !store.usesAccount {
-                                Button(movement.isTransfer ? "Não é transferência" : "Marcar como transferência",
-                                       systemImage: "arrow.left.arrow.right") {
+                            Button(movement.isTransfer ? "Não é transferência" : "Marcar como transferência",
+                                   systemImage: "arrow.left.arrow.right") {
+                                if case .account(let id) = movement.id {
+                                    Task { await store.setTransfer(onAccount: id, !movement.isTransfer) }
+                                } else {
                                     store.setTransfer(movement, !movement.isTransfer)
                                 }
                             }

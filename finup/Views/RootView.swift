@@ -221,9 +221,15 @@ struct RootView: View {
             switch sheet {
             case .income: ManualEntryView(store: store, kind: .income)
             case .expense: ManualEntryView(store: store, kind: .expense)
-            case .voice: VoiceEntryView()
+            case .voice: VoiceEntryView(flow: VoiceEntryFlow(account: store.account))
             case .account: AccountView(store: store)
             }
+        }
+        // Out here so it survives the switch to Entrar on an expired session.
+        .alert("Não foi possível salvar a marcação",
+               isPresented: Binding(get: { store.writeError != nil }, set: { if !$0 { store.writeError = nil } })) {
+        } message: {
+            Text(store.writeError ?? "")
         }
         .background(Theme.background)
         .tint(Theme.blue)

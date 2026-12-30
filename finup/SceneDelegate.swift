@@ -22,7 +22,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let host = UIHostingController(rootView: RootView(store: store, onImport: {}))
         // The coordinator presents the picker and the import sheet from the
         // root; the closure keeps it alive and it only holds `host` weakly.
-        let importer = StatementImportCoordinator(presenter: host, container: persistence.container)
+        let importer = StatementImportCoordinator(presenter: host, container: persistence.container, account: .shared)
         host.rootView = RootView(store: store, onImport: { importer.start() })
 
         let window = UIWindow(windowScene: windowScene)

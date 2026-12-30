@@ -27,9 +27,9 @@ struct ImportHubView: View {
                 dropZone
                 steps
 
-                // Both come from Core Data, which the account screens do not show.
+                // Both sections come from Core Data, which the account screens do not show.
                 if store.usesAccount {
-                    UnavailableNote(text: "Com a conta, o que você importar aqui fica só neste iPhone e não aparece no Início nem no Extrato.")
+                    UnavailableNote(text: "O que você importar vai para a sua conta e também aparece no site.")
                 } else {
                     Text("Resumo da última importação").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     if let last = batches.first {

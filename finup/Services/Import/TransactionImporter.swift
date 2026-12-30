@@ -15,6 +15,8 @@ enum ImportStage: Equatable, Sendable {
     case parsing
     case checkingDuplicates
     case saving(Double)
+    /// Writing to the account: no fraction to show.
+    case sending
 }
 
 /// A bank/account pair that already has movements in the store.
@@ -55,13 +57,36 @@ final class TransactionImporter: @unchecked Sendable {
         isCard: Bool? = nil,
         progress: @escaping Progress = { _ in }
     ) async throws -> ImportPreview {
-        guard let kind = StatementFileKind.detect(fromFileExtension: fileURL.pathExtension) else {
+        let (data, parser) = try await Self.load(fileURL, progress: progress)
+        return try await preview(data: data, parser: parser, bankName: bankName, accountLabel: accountLabel,
+                                 month: month, expectedNetTotal: expectedNetTotal, isCard: isCard, progress: progress)
+    }
+
+    /// The whole file, with the same limits as a preview and without the store.
+    @concurrent
+    func statement(fileURL: URL, progress: @escaping Progress = { _ in }) async throws -> ParsedStatement {
+        let (data, parser) = try await Self.load(fileURL, progress: progress)
+        return try Self.parse(data, with: parser, progress: progress)
+    }
+
+    private static func load(_ url: URL, progress: Progress) async throws -> (Data, StatementParser) {
+        guard let kind = StatementFileKind.detect(fromFileExtension: url.pathExtension) else {
             throw StatementImportError.unsupportedFormat
         }
         progress(.reading)
-        let data = try await Self.read(fileURL)
-        return try await preview(data: data, parser: kind.makeParser(), bankName: bankName, accountLabel: accountLabel,
-                                 month: month, expectedNetTotal: expectedNetTotal, isCard: isCard, progress: progress)
+        return (try await read(url), kind.makeParser())
+    }
+
+    private static func parse(_ data: Data, with parser: StatementParser, progress: Progress) throws -> ParsedStatement {
+        guard data.count <= StatementLimits.maxFileBytes else {
+            throw StatementImportError.fileTooLarge(maxBytes: StatementLimits.maxFileBytes)
+        }
+        progress(.parsing)
+        let statement = try parser.parse(data: data)
+        guard statement.transactions.count <= StatementLimits.maxTransactions else {
+            throw StatementImportError.tooManyTransactions(max: StatementLimits.maxTransactions)
+        }
+        return statement
     }
 
     /// - Parameters:
@@ -89,15 +114,8 @@ final class TransactionImporter: @unchecked Sendable {
         progress: @escaping Progress = { _ in }
     ) async throws -> ImportPreview {
         try requireStore()
-        guard data.count <= StatementLimits.maxFileBytes else {
-            throw StatementImportError.fileTooLarge(maxBytes: StatementLimits.maxFileBytes)
-        }
-        progress(.parsing)
-        let statement = try parser.parse(data: data)
+        let statement = try Self.parse(data, with: parser, progress: progress)
         let parsed = statement.transactions
-        guard parsed.count <= StatementLimits.maxTransactions else {
-            throw StatementImportError.tooManyTransactions(max: StatementLimits.maxTransactions)
-        }
         guard let month = month ?? Self.inferDominantMonth(from: parsed) else {
             throw StatementImportError.noMonth
         }

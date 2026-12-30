@@ -16,10 +16,12 @@ import CoreData
 final class StatementImportCoordinator: NSObject {
     private weak var presenter: UIViewController?
     private let importer: TransactionImporter
+    private let account: Account?
     /// Our own copy of the picked file (`asCopy`), deleted when the flow ends.
     private var pickedFile: URL?
 
-    init(presenter: UIViewController, container: NSPersistentContainer) {
+    init(presenter: UIViewController, container: NSPersistentContainer, account: Account? = nil) {
+        self.account = account
         self.presenter = presenter
         self.importer = TransactionImporter(container: container)
     }
@@ -31,8 +33,10 @@ final class StatementImportCoordinator: NSObject {
         guard let presenter, presenter.presentedViewController == nil else { return }
         discardPickedFile()
         Self.removeLeftoverCopies()
-        PersistenceController.shared.loadStores()
-        if PersistenceController.shared.loadError != nil {
+        // With an account nothing goes through the local store.
+        let usesStore = account?.isActive != true
+        if usesStore { PersistenceController.shared.loadStores() }
+        if usesStore && PersistenceController.shared.loadError != nil {
             present(StatementImportFlow(importer: importer, failure: .storeUnavailable))
         } else if let file = Self.qaImportFile() {
             presentFlow(for: file)
@@ -84,7 +88,7 @@ final class StatementImportCoordinator: NSObject {
     private func presentFlow(for file: URL) {
         pickedFile = file
         try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
-        present(StatementImportFlow(importer: importer, fileURL: file))
+        present(StatementImportFlow(importer: importer, fileURL: file, account: account))
     }
 
     private func present(_ flow: StatementImportFlow) {
@@ -149,6 +153,8 @@ final class StatementImportCoordinator: NSObject {
             return "Não foi possível identificar o mês do extrato."
         case .storeUnavailable:
             return "Os dados do app ainda não estão disponíveis. Desbloqueie o aparelho e tente de novo."
+        case .accountUnavailable:
+            return AccountStatusView.unreadable
         }
     }
 }

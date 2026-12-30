@@ -64,7 +64,7 @@ struct BankBalance: Identifiable, Equatable {
 
 /// View of the data for the main screens: the account when there is one, else
 /// Core Data. Reloads after every import (`StatementImported`) and account
-/// change. Writes only the manual transfer choice.
+/// change. Writes only the manual transfer choice, to the same place it reads.
 @MainActor
 @Observable
 final class FinanceStore {
@@ -76,6 +76,8 @@ final class FinanceStore {
     private(set) var banks: [BankOption] = []
     private(set) var balances: [BankBalance] = []
     private(set) var usesAccount = false
+    /// A transfer mark the account did not take; shown as an alert.
+    var writeError: String?
     /// With an account: movements that exist only on this iPhone.
     private(set) var localOnlyCount = 0
     private(set) var spentToday: Decimal = 0
@@ -195,6 +197,25 @@ final class FinanceStore {
         row.transferSetByUser = true
         do { try context.save() } catch { context.rollback() }
         reload()
+    }
+
+    /// The same on the account, over what it has now: a movement deleted on
+    /// the site is not created again.
+    func setTransfer(onAccount id: String, _ value: Bool) async {
+        guard let account else { return }
+        do {
+            let skipped = try await account.commit { state in
+                var changes = AccountChanges()
+                guard var item = state.transactions.first(where: { $0.id == id }) else { return changes }
+                item.isTransfer = value
+                item.transferSetByUser = true
+                changes.put.transactions = [item]
+                return changes
+            }
+            if skipped.contains(id) { throw AccountError.rejected }
+        } catch {
+            writeError = AccountWriteProblem.message(error)
+        }
     }
 
     /// Rows saved without a batch id share one stable group.
