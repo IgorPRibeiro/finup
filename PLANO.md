@@ -98,7 +98,7 @@ Resultado esperado: entrar no navegador, importar um extrato, organizar por banc
 - **Sem "Conectar banco":** o design prevê conexão automática por um provedor, o que contraria a regra de não usar intermediário. Entram o cadastro manual e a importação OFX/CSV. O aviso "parou de atualizar" também fica fora.
 - **Stack:** `web/` com Vite, React e TypeScript. Sem biblioteca de UI, gráfico, rota ou estado: o design já traz SVG e CSS próprios. Lógica pura em `web/src/lib/`, testada com `node --test`.
 - **Site na Vercel, dados na VM:** a Vercel publica `web/` a cada push na `master` (nas outras branches, uma prévia) e encaminha `/v1` para a API (`web/vercel.json`). Para o navegador é a mesma origem: sem CORS e com o cookie `__Host-`. A API é pública, então a Vercel acrescenta em toda chamada a `/v1` o cabeçalho secreto `X-Origin-Secret` (variável `ORIGIN_SECRET`, só em Production, e o mesmo valor no `api/.env` da VM). O endereço da API vem da variável `API_ORIGIN` da Vercel (só em Production, sem barra no final). Em desenvolvimento, o proxy do Vite faz o mesmo. Os testes rodam no build da Vercel, então código quebrado não é publicado. As prévias não têm o segredo e não chegam aos dados.
-- **Fora do marco:** sincronizar com o app iOS. Até lá, web e iPhone têm dados separados.
+- **Fora do marco:** sincronizar com o app iOS (virou o Marco 4).
 
 ### Contrato da API
 
@@ -147,3 +147,21 @@ type Changes = {
 1. **Base:** projeto web, componentes, login, menu e API com dados e sessão.
 2. **Telas:** Início, Extrato, lançamento, Bancos e categorias, Limite diário, Importar.
 3. **Paridade e entrega:** transferências/fatura/estorno, voz, acessibilidade, auditoria de segurança e deploy.
+
+## Marco 4 — App e site com os mesmos dados
+
+A conta do site passa a ser a fonte dos dados do app.
+
+### Decisões
+
+- **Entrar é opcional.** Sem conta, o app usa o Core Data como antes. Com conta, Início, Extrato e saldos mostram só a conta; o Core Data fica intacto, fora dessas telas, e um aviso diz quantos lançamentos estão só no iPhone.
+- **Pelo endereço do site**, como o navegador: as rotas de dados exigem o `X-Origin-Secret`, que só a Vercel acrescenta e não pode ir dentro do app. O cookie de sessão fica no Keychain; a senha não é guardada.
+- **Última leitura no aparelho** (`Application Support/Conta/estado.json`, proteção completa, fora do backup), para abrir sem internet, com a hora da atualização.
+- **Sessão vencida** volta para Entrar sem apagar nada; ali, "Sair da conta" volta aos dados do iPhone, mesmo que o site não exista mais. **Sair** apaga o cookie e a cópia da conta, nunca o Core Data.
+- **Totais** com os mesmos critérios de `web/src/lib/summary.ts`; o mês mostrado é o de hoje, como no site.
+
+### Etapas
+
+1. Ler a conta ([#5](https://github.com/IgorPRibeiro/finup/issues/5)).
+2. Gravar na conta ([#61](https://github.com/IgorPRibeiro/finup/issues/61)). Até lá, importação e voz continuam salvando só no iPhone.
+3. Enviar para a conta o que está no iPhone ([#62](https://github.com/IgorPRibeiro/finup/issues/62)).

@@ -17,7 +17,9 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - `finup/Controllers/StatementImportCoordinator.swift` — fluxo: banco + conta/cartão → seletor de arquivo → revisão → salvar.
 - `finup/SceneDelegate.swift` — janela com `RootView` (SwiftUI) e o coordinator de importação.
 - `finup/Views/RootView.swift` — tema "Finup — Dark", barra flutuante Início/Extrato e menu + em Liquid Glass.
-- `finup/Views/FinanceStore.swift` — leitura do Core Data para as telas (só grava a marcação manual de transferência); recarrega em `StatementImported`.
+- `finup/Views/FinanceStore.swift` — dados das telas: a conta quando há uma, senão o Core Data (só grava a marcação manual de transferência, sem conta); recarrega em `StatementImported` e `Account.changed`.
+- `finup/Services/Account/` — conta do Finup Web (só leitura): API pelo endereço do site, cookie no Keychain (`KeychainItem`, também usado pela voz), última leitura em `AccountCache`; decisões no `PLANO.md` (Marco 4).
+- `finup/Views/LoginView.swift`, `AccountView.swift`, `AccountComponents.swift` — Entrar, Conta, estado da atualização, saldos e ícones de categoria.
 - `finup/Views/HomeView.swift`, `LedgerView.swift`, `ImportHubView.swift` — Início, Extrato, Importar (dados reais).
 - `finup/Services/BankList.swift` + `finup/Views/MyBanksView.swift` — lista "Meus bancos" (UserDefaults `myBanks`) usada nos seletores de banco; "Editar bancos…" abre a tela.
 - `finup/Views/ManualEntryView.swift`, `DailyLimitView.swift` — receita/gasto manual e limite: só UI (sem persistência ainda).
