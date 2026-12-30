@@ -27,6 +27,7 @@ App iOS:
 
 - Importa OFX e CSV, com revisão antes de salvar, e não duplica lançamentos já importados.
 - Entra (opcional) com a conta da web e mostra os lançamentos, saldos, categorias e limite diário dela, com a última leitura disponível sem internet. Com a conta, o que é importado, falado, digitado ou marcado como transferência é gravado nela (e não no aparelho), e dá para adicionar bancos.
+- Envia para a conta o que já estava no iPhone, com revisão antes (banco de destino, novos e repetidos, totais por mês), sem apagar nada do aparelho.
 - Mostra o resumo do mês, os gastos por período e o extrato com filtro por mês e banco.
 - Deixa transferências entre contas próprias e pagamento de fatura fora de receita e despesa, e abate estornos.
 - Lança por voz: grava até 15 segundos, envia à API, abre a revisão e salva no aparelho ou, com a conta, nela (com banco e categoria).
@@ -45,7 +46,9 @@ Web:
 - `web/`: Vite, React e TypeScript. Chama a API na mesma origem (`/v1`).
 - `api/`: Node 26 sem dependências. Guarda os dados da conta em SQLite e interpreta os lançamentos por voz pela [OpenRouter](https://openrouter.ai).
 
-Sem conta, o que é importado ou lançado no iPhone fica só no iPhone. Com conta, vai para a conta; o que já estava no iPhone continua só nele.
+Sem conta, o que é importado ou lançado no iPhone fica só no iPhone. Com conta, vai para a conta; o que já estava no iPhone só vai quando você envia.
+
+Antes do primeiro envio, faça uma cópia do banco da API (o SQLite no volume do servidor): o que é enviado passa a fazer parte dos dados da conta.
 
 ## Como rodar
 
@@ -114,13 +117,13 @@ O workflow `.github/workflows/api.yml` publica a API por SSH a cada push na `mas
 
 ## Onde ficam os dados e privacidade
 
-- **iOS:** sem conta, os lançamentos importados e por voz ficam no aparelho, em Core Data, com proteção de arquivo completa e fora do backup do iCloud. Com a conta, o que você importa, fala ou marca é enviado à sua API (do arquivo do extrato vão só os lançamentos confirmados); o app guarda também uma cópia da última leitura (mesma proteção) e o cookie da sessão no Keychain, nunca a senha; sair apaga os dois. Na voz, o áudio vai para a sua API, que o envia à OpenRouter para transcrever e interpretar, pedindo provedores que não coletem os dados. A API não grava o áudio nem a transcrição.
+- **iOS:** sem conta, os lançamentos importados e por voz ficam no aparelho, em Core Data, com proteção de arquivo completa e fora do backup do iCloud. Com a conta, o que você importa, fala ou marca é enviado à sua API (do arquivo do extrato vão só os lançamentos confirmados; o que já estava no aparelho só vai quando você pede o envio); o app guarda também uma cópia da última leitura (mesma proteção) e o cookie da sessão no Keychain, nunca a senha; sair apaga os dois. Na voz, o áudio vai para a sua API, que o envia à OpenRouter para transcrever e interpretar, pedindo provedores que não coletem os dados. A API não grava o áudio nem a transcrição.
 - **Web:** o arquivo do extrato é lido no navegador; os lançamentos confirmados vão para a API e ficam em SQLite no seu servidor, com cópias diárias no mesmo volume. Os dados não têm criptografia de ponta a ponta: quem administra o servidor consegue lê-los.
 - Não há intermediário de integração bancária: o Finup não pede a senha do seu banco.
 
 ## Limitações conhecidas
 
-- O iOS ainda não envia para a conta o que já está no iPhone ([#62](https://github.com/IgorPRibeiro/finup/issues/62)), e não troca a categoria na revisão da importação.
+- O iOS não troca a categoria na revisão da importação nem na do envio.
 - Não há conexão automática com bancos; só importação de arquivo ([plano](PLANO.md), [#19](https://github.com/IgorPRibeiro/finup/issues/19)).
 - A detecção de transferência e fatura usa regras e pode errar; dá para corrigir à mão.
 - OFX só em BRL.
