@@ -110,6 +110,7 @@ final class VoiceEntryFlow {
     private(set) var isSaving = false
     private(set) var didSave = false
     private(set) var saveErrorMessage: String?
+    private(set) var isSaveSessionExpired = false
     private(set) var configuredBaseURL: String?
 
     var amountText = ""
@@ -118,6 +119,9 @@ final class VoiceEntryFlow {
     var credentialsTokenInput = ""
     var credentialsFormError: String?
 
+    /// Set when the entry goes to the account; decided once, when the flow starts.
+    let account: Account?
+    @ObservationIgnored private let sharedAccount: Account?
     @ObservationIgnored private let recorder: any VoiceAudioRecording
     @ObservationIgnored private let apiClient: any VoiceAPIClientProtocol
     @ObservationIgnored private let credentialsStore: any VoiceCredentialsStoring
@@ -131,13 +135,17 @@ final class VoiceEntryFlow {
         recorder: (any VoiceAudioRecording)? = nil,
         apiClient: any VoiceAPIClientProtocol = HTTPVoiceAPIClient(),
         credentialsStore: any VoiceCredentialsStoring = KeychainVoiceCredentialsStore(),
-        entryStore: any VoiceEntrySaving = CoreDataVoiceEntryStore(),
-        notificationCenter: NotificationCenter = .default
+        entryStore: (any VoiceEntrySaving)? = nil,
+        notificationCenter: NotificationCenter = .default,
+        account: Account? = nil
     ) {
         self.recorder = recorder ?? AVVoiceAudioRecorder()
         self.apiClient = apiClient
         self.credentialsStore = credentialsStore
-        self.entryStore = entryStore
+        sharedAccount = account
+        let active = account?.isActive == true ? account : nil
+        self.account = active
+        self.entryStore = entryStore ?? active.map { AccountVoiceEntryStore(account: $0) } ?? CoreDataVoiceEntryStore()
         self.notificationCenter = notificationCenter
         self.configuredBaseURL = (try? credentialsStore.load())?.baseURL.absoluteString
     }
@@ -183,7 +191,48 @@ final class VoiceEntryFlow {
 
     var canSaveDraft: Bool {
         guard let draft = reviewDraft else { return false }
+        if account != nil && (isAccountUnavailable || selectedBankID == nil) { return false }
         return draft.isValid && !isSaving
+    }
+
+    // MARK: - Account choices
+
+    var isAccountUnavailable: Bool {
+        account.map { $0.isUnreadable || $0.state == nil } ?? false
+    }
+
+    /// The chosen bank, or the main one.
+    var selectedBankID: String? {
+        guard let state = account?.state else { return nil }
+        if let id = reviewDraft?.bankID, state.banks.contains(where: { $0.id == id }) { return id }
+        return state.defaultBankID
+    }
+
+    /// Only the categories of the draft's kind (or both).
+    var categories: [AccountCategory] {
+        let kind: AccountCategory.Kind = reviewDraft?.kind == .income ? .income : .spending
+        return account?.state?.categories.filter { $0.kind == kind || $0.kind == .both } ?? []
+    }
+
+    /// The user's choice while it fits the kind, else the suggestion.
+    var selectedCategoryID: String {
+        let fitting = categories
+        if let id = reviewDraft?.categoryID, fitting.contains(where: { $0.id == id }) { return id }
+        guard let draft = reviewDraft else { return "outros" }
+        return AccountRules.guessCategory("\(draft.description) \(draft.transcript)",
+                                          kind: draft.kind == .income ? .income : .spending, categories: fitting)
+    }
+
+    func updateDraftBank(_ id: String?) {
+        guard case .review(var draft) = phase else { return }
+        draft.bankID = id
+        phase = .review(draft)
+    }
+
+    func updateDraftCategory(_ id: String) {
+        guard case .review(var draft) = phase else { return }
+        draft.categoryID = id
+        phase = .review(draft)
     }
 
     // MARK: - Recording
@@ -331,11 +380,21 @@ final class VoiceEntryFlow {
 
     @discardableResult
     func saveDraft() async -> Bool {
-        guard case .review(let draft) = phase, draft.isValid, !isSaving else {
+        guard case .review(var draft) = phase, draft.isValid, !isSaving else {
+            return false
+        }
+        if account != nil {
+            guard canSaveDraft else { return false }
+            draft.bankID = selectedBankID
+            draft.categoryID = selectedCategoryID
+        } else if sharedAccount?.isActive == true {
+            // Started on the iPhone and there is an account now: write to neither.
+            saveErrorMessage = AccountStatusView.unreadable
             return false
         }
         isSaving = true
         saveErrorMessage = nil
+        isSaveSessionExpired = false
         defer { isSaving = false }
 
         do {
@@ -343,6 +402,10 @@ final class VoiceEntryFlow {
             notificationCenter.post(name: Notification.Name("StatementImported"), object: nil)
             didSave = true
             return true
+        } catch let error where account != nil && (error is AccountError || error is AccountWriteProblem) {
+            saveErrorMessage = AccountWriteProblem.message(error)
+            isSaveSessionExpired = error as? AccountError == .expired
+            return false
         } catch VoiceEntryStoreError.invalidDraft {
             saveErrorMessage = "Revise os campos: informe um valor positivo e uma descrição válida (sem “|”)."
             return false
@@ -671,6 +734,9 @@ struct VoiceEntryView: View {
             }
             .onDisappear {
                 flow.cleanupOnDismiss()
+            }
+            .task {
+                if let account = flow.account, account.state == nil { await account.refresh() }
             }
         }
         .preferredColorScheme(.dark)
@@ -1006,12 +1072,20 @@ private struct VoiceReviewForm: View {
                 amountCard
                 descriptionCard
                 dateCard
+                if let account = flow.account {
+                    accountCard(account)
+                }
 
                 if let saveError = flow.saveErrorMessage {
-                    Text(saveError)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.redText)
-                        .card(radius: 16, padding: 14)
+                    if let account = flow.account {
+                        AccountErrorNote(account: account, message: saveError, isExpired: flow.isSaveSessionExpired)
+                            .card(radius: 16, padding: 14)
+                    } else {
+                        Text(saveError)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.redText)
+                            .card(radius: 16, padding: 14)
+                    }
                 }
 
                 actionButtons
@@ -1081,6 +1155,38 @@ private struct VoiceReviewForm: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .background(Theme.card, in: .rect(cornerRadius: 20))
+    }
+
+    @ViewBuilder private func accountCard(_ account: Account) -> some View {
+        if flow.isAccountUnavailable {
+            UnavailableNote(text: AccountStatusView.unreadable)
+                .card(radius: 20, padding: 16)
+        } else {
+            VStack(spacing: 0) {
+                AdaptiveRow(spacing: 4) {
+                    Text("Banco").frame(maxWidth: .infinity, alignment: .leading)
+                    AccountBankPicker(account: account, selection: Binding(
+                        get: { flow.selectedBankID }, set: { flow.updateDraftBank($0) }))
+                        .labelsHidden()
+                        .frame(minHeight: 44)
+                }
+                .frame(minHeight: 48)
+                Theme.separator.frame(height: 1)
+                AdaptiveRow(spacing: 4) {
+                    Text("Categoria").frame(maxWidth: .infinity, alignment: .leading)
+                    Picker("Categoria", selection: Binding(
+                        get: { flow.selectedCategoryID }, set: { flow.updateDraftCategory($0) })) {
+                        ForEach(flow.categories) { Text($0.name).tag($0.id) }
+                    }
+                    .labelsHidden()
+                    .frame(minHeight: 44)
+                }
+                .frame(minHeight: 48)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .background(Theme.card, in: .rect(cornerRadius: 20))
+        }
     }
 
     private var actionButtons: some View {

@@ -28,6 +28,9 @@ struct VoiceEntryDraft: Equatable, Identifiable, Sendable {
     /// Dia civil em meia-noite UTC (`SpendingSummary.calendar`).
     var date: Date
     let transcript: String
+    /// Account only; `nil` = the form's default (main bank, suggested category).
+    var bankID: String?
+    var categoryID: String?
 
     init(
         id: UUID = UUID(),

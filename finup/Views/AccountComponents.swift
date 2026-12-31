@@ -48,6 +48,68 @@ struct AccountStatusView: View {
     }
 }
 
+/// Why a write to the account failed, in the user's words.
+enum AccountWriteProblem: Error {
+    case unavailable, bankGone
+
+    @MainActor
+    static func message(_ error: any Error) -> String {
+        switch error {
+        case let error as AccountError: error.message
+        case AccountWriteProblem.unavailable: AccountStatusView.unreadable
+        case AccountWriteProblem.bankGone: "Esse banco não está mais na conta. Escolha outro e salve de novo."
+        case let error as StatementImportError: StatementImportCoordinator.describe(error)
+        default: "Não foi possível salvar. Tente novamente."
+        }
+    }
+}
+
+/// A failed write, shown in the form itself so nothing typed is lost. When the
+/// session expired it offers Entrar on top, and the form stays underneath.
+struct AccountErrorNote: View {
+    let account: Account
+    let message: String
+    let isExpired: Bool
+    @State private var signingIn = false
+
+    private var signedInAgain: Bool { account.credentials?.cookie != nil }
+    private var shown: String {
+        isExpired && signedInAgain ? "Você entrou de novo. Já pode salvar." : message
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Label(shown, systemImage: "exclamationmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.redText)
+            if isExpired && !signedInAgain {
+                Button { signingIn = true } label: {
+                    Text("Entrar").frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+        .onAppear(perform: announce)
+        .onChange(of: shown) { announce() }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $signingIn) {
+            NavigationStack {
+                LoginView(account: account, allowsSignOut: false)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { signingIn = false } } }
+            }
+            .preferredColorScheme(.dark)
+        }
+        .onChange(of: account.credentials?.cookie) { _, cookie in
+            if cookie != nil { signingIn = false }
+        }
+    }
+
+    private func announce() {
+        AccessibilityNotification.Announcement(shown).post()
+    }
+}
+
 /// "Sair da conta" with its confirmation; used by Conta and by an expired Entrar.
 struct SignOutButton: View {
     let account: Account

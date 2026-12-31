@@ -45,10 +45,12 @@ enum TransferMatcher {
             .sorted { $0.date < $1.date }
         var marked = Set<ID>()
         for (i, a) in sorted.enumerated() where !marked.contains(a.id) {
-            let match = sorted[(i + 1)...].first { b in
-                !marked.contains(b.id) && b.amount == -a.amount && a.amount != 0 && b.source != a.source
-                    && b.date.timeIntervalSince(a.date) <= Double(maxDayGap) * 86_400
-            }
+            // Sorted by date: stop at the window instead of scanning everything after it.
+            let match = sorted[(i + 1)...]
+                .prefix { $0.date.timeIntervalSince(a.date) <= Double(maxDayGap) * 86_400 }
+                .first { b in
+                    !marked.contains(b.id) && b.amount == -a.amount && a.amount != 0 && b.source != a.source
+                }
             if let match { marked.insert(a.id); marked.insert(match.id) }
         }
         for c in sorted where c.isCard ? c.amount > 0 && isCardPayment(c.description) : c.amount < 0 && isBillPayment(c.description) {

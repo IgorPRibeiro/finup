@@ -5,6 +5,29 @@
 
 import SwiftUI
 
+/// With an account: only which of its banks the statement goes to.
+struct AccountImportForm: View {
+    @Bindable var flow: StatementImportFlow
+    let account: Account
+
+    var body: some View {
+        Form {
+            Section {
+                AccountBankPicker(account: account, selection: $flow.bankID)
+            } header: {
+                Text("Banco")
+            } footer: {
+                Text("Os lançamentos vão para a sua conta e aparecem no site.")
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            ImportPrimaryButton(title: "Continuar", isEnabled: flow.canContinue, action: flow.review)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+        }
+    }
+}
+
 /// Bank and account/card the statement belongs to. Both names are part of
 /// the dedupe keys, so already used pairs are offered first.
 struct StatementAccountForm: View {

@@ -79,3 +79,52 @@ struct AccountState: Codable, Equatable, Sendable {
     var transactions: [AccountTransaction]
     var settings: AccountSettings
 }
+
+/// One `POST /v1/changes`; empty groups are left out of the body.
+struct AccountChanges: Encodable, Equatable, Sendable {
+    struct Put: Equatable, Sendable {
+        var banks: [AccountBank] = []
+        var categories: [AccountCategory] = []
+        var transactions: [AccountTransaction] = []
+    }
+
+    /// Ids to remove.
+    struct Delete: Equatable, Sendable {
+        var banks: [String] = []
+        var categories: [String] = []
+        var transactions: [String] = []
+    }
+
+    var put = Put()
+    var delete = Delete()
+    var settings: AccountSettings?
+
+    var isEmpty: Bool { put == Put() && delete == Delete() && settings == nil }
+
+    /// The body as it is sent (and measured against the API's size limit).
+    func body() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes // like JSON.stringify
+        return try encoder.encode(self)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        if put != Put() {
+            var group = values.nestedContainer(keyedBy: Kind.self, forKey: .put)
+            if !put.banks.isEmpty { try group.encode(put.banks, forKey: .banks) }
+            if !put.categories.isEmpty { try group.encode(put.categories, forKey: .categories) }
+            if !put.transactions.isEmpty { try group.encode(put.transactions, forKey: .transactions) }
+        }
+        if delete != Delete() {
+            var group = values.nestedContainer(keyedBy: Kind.self, forKey: .delete)
+            if !delete.banks.isEmpty { try group.encode(delete.banks, forKey: .banks) }
+            if !delete.categories.isEmpty { try group.encode(delete.categories, forKey: .categories) }
+            if !delete.transactions.isEmpty { try group.encode(delete.transactions, forKey: .transactions) }
+        }
+        try values.encodeIfPresent(settings, forKey: .settings)
+    }
+
+    private enum CodingKeys: String, CodingKey { case put, delete, settings }
+    private enum Kind: String, CodingKey { case banks, categories, transactions }
+}

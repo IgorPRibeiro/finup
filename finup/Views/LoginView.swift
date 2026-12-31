@@ -8,14 +8,17 @@ import SwiftUI
 /// Entrar: site address, e-mail and password. The password is never stored.
 struct LoginView: View {
     let account: Account
+    /// Off when shown over a form, which signing out would strand.
+    let allowsSignOut: Bool
     @State private var site: String
     @State private var email: String
     @State private var password = ""
     @State private var busy = false
     @State private var error: String?
 
-    init(account: Account) {
+    init(account: Account, allowsSignOut: Bool = true) {
         self.account = account
+        self.allowsSignOut = allowsSignOut
         let configured = Bundle.main.object(forInfoDictionaryKey: "FINUP_SITE_URL") as? String ?? ""
         _site = State(initialValue: account.credentials?.site.absoluteString ?? (configured.hasPrefix("$(") ? "" : configured))
         _email = State(initialValue: account.credentials?.email ?? "")
@@ -62,7 +65,7 @@ struct LoginView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(busy || site.isEmpty || email.isEmpty || password.isEmpty)
-                if account.isExpired {
+                if account.isExpired && allowsSignOut {
                     // The way back to the iPhone's data if the site is gone.
                     SignOutButton(account: account)
                         .frame(maxWidth: .infinity)
