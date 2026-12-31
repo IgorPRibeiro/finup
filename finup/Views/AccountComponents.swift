@@ -50,7 +50,7 @@ struct AccountStatusView: View {
 
 /// Why a write to the account failed, in the user's words.
 enum AccountWriteProblem: Error {
-    case unavailable, bankGone
+    case unavailable, bankGone, categoryGone
 
     @MainActor
     static func message(_ error: any Error) -> String {
@@ -58,6 +58,7 @@ enum AccountWriteProblem: Error {
         case let error as AccountError: error.message
         case AccountWriteProblem.unavailable: AccountStatusView.unreadable
         case AccountWriteProblem.bankGone: "Esse banco não está mais na conta. Escolha outro e salve de novo."
+        case AccountWriteProblem.categoryGone: "Essa categoria não está mais na conta. Escolha outra e salve de novo."
         case let error as StatementImportError: StatementImportCoordinator.describe(error)
         default: "Não foi possível salvar. Tente novamente."
         }
@@ -92,21 +93,64 @@ struct AccountErrorNote: View {
         .onAppear(perform: announce)
         .onChange(of: shown) { announce() }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sheet(isPresented: $signingIn) {
-            NavigationStack {
-                LoginView(account: account, allowsSignOut: false)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { signingIn = false } } }
-            }
-            .preferredColorScheme(.dark)
-        }
-        .onChange(of: account.credentials?.cookie) { _, cookie in
-            if cookie != nil { signingIn = false }
-        }
+        .loginSheet(account, isPresented: $signingIn)
     }
 
     private func announce() {
         AccessibilityNotification.Announcement(shown).post()
+    }
+}
+
+extension View {
+    /// Entrar on top of a form, which stays underneath; closes once signed in.
+    func loginSheet(_ account: Account, isPresented: Binding<Bool>) -> some View {
+        sheet(isPresented: isPresented) {
+            NavigationStack {
+                LoginView(account: account, allowsSignOut: false)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { isPresented.wrappedValue = false } } }
+            }
+            .preferredColorScheme(.dark)
+        }
+        .onChange(of: account.credentials?.cookie) { _, cookie in
+            if cookie != nil { isPresented.wrappedValue = false }
+        }
+    }
+}
+
+/// The save button of a form that writes to the account; without one it
+/// offers Entrar on top, keeping what was typed.
+struct AccountSaveButton: View {
+    let account: Account?
+    let title: String
+    var accent: Color?
+    let isSaving: Bool
+    let canSave: Bool
+    let save: () -> Void
+    @State private var signingIn = false
+
+    var body: some View {
+        if let account {
+            VStack {
+                if account.isActive {
+                    Button(action: save) {
+                        if isSaving {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("Salvando…")
+                            }
+                        } else {
+                            Text(title)
+                        }
+                    }
+                    .disabled(isSaving || !canSave)
+                } else {
+                    Button("Entrar para salvar") { signingIn = true }
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle(accent: accent))
+            .loginSheet(account, isPresented: $signingIn)
+        }
     }
 }
 

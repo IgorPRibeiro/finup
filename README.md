@@ -26,11 +26,11 @@ Os dados das imagens são inventados.
 App iOS:
 
 - Importa OFX e CSV, com revisão antes de salvar, e não duplica lançamentos já importados.
-- Entra (opcional) com a conta da web e mostra os lançamentos, saldos, categorias e limite diário dela, com a última leitura disponível sem internet. Com a conta, o que é importado, falado ou marcado como transferência é gravado nela (e não no aparelho), e dá para adicionar bancos.
+- Entra (opcional) com a conta da web e mostra os lançamentos, saldos, categorias e limite diário dela, com a última leitura disponível sem internet. Com a conta, o que é importado, falado, digitado ou marcado como transferência é gravado nela (e não no aparelho), e dá para adicionar bancos.
 - Mostra o resumo do mês, os gastos por período e o extrato com filtro por mês e banco.
 - Deixa transferências entre contas próprias e pagamento de fatura fora de receita e despesa, e abate estornos.
 - Lança por voz: grava até 15 segundos, envia à API, abre a revisão e salva no aparelho ou, com a conta, nela (com banco e categoria).
-- Tem as telas de lançamento manual e de limite diário, que **ainda não salvam** ([#20](https://github.com/IgorPRibeiro/finup/issues/20), [#21](https://github.com/IgorPRibeiro/finup/issues/21)). Categorias só aparecem com a conta.
+- Salva na conta o lançamento manual (com banco e categoria) e o limite diário; sem conta, essas duas telas pedem para entrar. Categorias só aparecem com a conta.
 
 Web:
 
@@ -122,7 +122,6 @@ O workflow `.github/workflows/api.yml` publica a API por SSH a cada push na `mas
 
 - O iOS ainda não envia para a conta o que já está no iPhone ([#62](https://github.com/IgorPRibeiro/finup/issues/62)), e não troca a categoria na revisão da importação.
 - Não há conexão automática com bancos; só importação de arquivo ([plano](PLANO.md), [#19](https://github.com/IgorPRibeiro/finup/issues/19)).
-- No iOS, lançamento manual e limite diário não são salvos ([#20](https://github.com/IgorPRibeiro/finup/issues/20), [#21](https://github.com/IgorPRibeiro/finup/issues/21)).
 - A detecção de transferência e fatura usa regras e pode errar; dá para corrigir à mão.
 - OFX só em BRL.
 

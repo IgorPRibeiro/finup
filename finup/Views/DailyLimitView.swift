@@ -4,21 +4,31 @@
 //
 
 import SwiftUI
+import UIKit
 
-/// Limite diário. ponytail: saving is not wired yet (#21), so the value lives in
-/// this screen (starting at the account's) and "Salvar" is disabled.
+/// Limite diário, kept in the account (`settings.dailyLimitCents`).
 struct DailyLimitView: View {
     let store: FinanceStore
-    @State private var limit: Int
+    /// Cents chosen here; `nil` follows the account. Owned by the shell, so it
+    /// outlives an expired session.
+    @Binding var edited: Int?
+    @State private var isSaving = false
+    @State private var error: (any Error)?
+    @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 60
 
-    private static let step = 10
+    private static let step = 1_000
     private static let presets = [50, 100, 150, 200, 250]
 
-    init(store: FinanceStore) {
-        self.store = store
-        let cents = store.usesAccount ? store.account?.state?.settings.dailyLimitCents ?? 0 : 0
-        _limit = State(initialValue: cents > 0 ? (cents + 50) / 100 : 100)
+    private var saved: Int { store.account?.state?.settings.dailyLimitCents ?? 0 }
+    private var limit: Int { edited ?? (saved > 0 ? saved : 10_000) }
+    private var isUnavailable: Bool {
+        store.account.map { $0.isActive && ($0.isUnreadable || $0.state == nil) } ?? false
+    }
+
+    /// "100", or "45,50" when the site's limit has cents.
+    static func limitText(_ cents: Int) -> String {
+        cents % 100 == 0 ? "\(cents / 100)" : ManualEntryView.amountText(cents)
     }
 
     var body: some View {
@@ -33,14 +43,14 @@ struct DailyLimitView: View {
                         Spacer(minLength: 8)
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text("R$").font(.title2.weight(.semibold)).foregroundStyle(Theme.secondary)
-                            Text("\(limit)")
+                            Text(Self.limitText(limit))
                                 .font(.system(size: amountSize, weight: .bold).monospacedDigit())
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.5)
                                 .contentTransition(.numericText())
                         }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Limite: \(ImportFormat.money(Decimal(limit)))")
+                        .accessibilityLabel("Limite: \(ImportFormat.money(FinanceStore.money(limit)))")
                         Spacer(minLength: 8)
                         stepButton("plus", "Aumentar R$ 10", delta: Self.step)
                     }
@@ -49,8 +59,8 @@ struct DailyLimitView: View {
 
                 HStack(spacing: 8) {
                     ForEach(Self.presets, id: \.self) { value in
-                        let selected = value == limit
-                        Button("\(value)") { withAnimation(.snappy) { limit = value } }
+                        let selected = value * 100 == limit
+                        Button("\(value)") { withAnimation(.snappy) { edited = value * 100 } }
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .foregroundStyle(selected ? .black : .white)
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -63,23 +73,53 @@ struct DailyLimitView: View {
 
                 today
 
+                if isUnavailable {
+                    UnavailableNote(text: AccountStatusView.unreadable)
+                }
+                if let account = store.account, let error {
+                    AccountErrorNote(account: account, message: AccountWriteProblem.message(error),
+                                     isExpired: error as? AccountError == .expired)
+                        .card(radius: 16, padding: 14)
+                }
                 VStack(spacing: 10) {
-                    Button("Salvar limite") {}
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(true)
-                    UnavailableNote(text: "O limite diário ainda não é salvo nesta versão.")
+                    AccountSaveButton(account: store.account, title: "Salvar limite", isSaving: isSaving,
+                                      canSave: !isUnavailable && limit != saved) { save(limit) }
+                    if store.account?.isActive == true && !isUnavailable && saved > 0 {
+                        Button("Remover limite") { save(0) }
+                            .buttonStyle(SecondaryButtonStyle())
+                    }
                 }
             }
             .padding(16)
+            .disabled(isSaving)
         }
         .background(Theme.background)
         .navigationTitle("Limite diário")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(isSaving)
+    }
+
+    private func save(_ cents: Int) {
+        guard !isSaving, let account = store.account else { return }
+        edited = limit // a failure keeps what is on screen
+        isSaving = true
+        error = nil
+        Task {
+            defer { isSaving = false }
+            do {
+                try await account.saveDailyLimit(cents)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                dismiss()
+            } catch {
+                self.error = error
+            }
+        }
     }
 
     private func stepButton(_ symbol: String, _ label: String, delta: Int) -> some View {
         Button {
-            withAnimation(.snappy) { limit = max(Self.step, limit + delta) }
+            // A site limit below the step is never raised by "−".
+            withAnimation(.snappy) { edited = max(min(Self.step, limit), limit + delta) }
         } label: {
             Image(systemName: symbol)
                 .font(.title3.weight(.semibold))
@@ -92,7 +132,7 @@ struct DailyLimitView: View {
 
     private var today: some View {
         let spent = store.spentToday
-        let status = Self.status(spent: spent, limit: Decimal(limit))
+        let status = Self.status(spent: spent, limit: FinanceStore.money(limit))
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Gasto hoje").foregroundStyle(Theme.secondary)

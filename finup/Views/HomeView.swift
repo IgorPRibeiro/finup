@@ -143,7 +143,8 @@ struct HomeView: View {
                     .font(.title.bold().monospacedDigit())
             }
             .accessibilityElement(children: .combine)
-            UnavailableNote(text: "O limite diário ainda não é salvo nesta versão.")
+            UnavailableNote(text: "O limite diário fica na conta do Finup Web.")
+            LinkButton("Entrar", action: openAccount)
         }
         .card()
     }

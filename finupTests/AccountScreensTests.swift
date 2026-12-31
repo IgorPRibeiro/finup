@@ -26,17 +26,20 @@ private final class Server: @unchecked Sendable {
     private struct Body: Decodable {
         struct Put: Decodable { var transactions: [AccountTransaction]? }
         var put: Put?
+        var settings: AccountSettings?
     }
 
     lazy var stub = StubSite { [unowned self] request in
         if request.url?.path == "/v1/session" { return StubSite.healthy(request) }
         if expired { return .init(status: 401) }
         if request.httpMethod == "POST" {
-            let sent = try JSONDecoder().decode(Body.self, from: request.httpBody ?? Data()).put?.transactions ?? []
+            let body = try JSONDecoder().decode(Body.self, from: request.httpBody ?? Data())
+            let sent = body.put?.transactions ?? []
             posts.append(sent)
             if postFails { return .init(status: 502) }
             var changes = AccountChanges()
             changes.put.transactions = sent
+            changes.settings = body.settings
             state = state.applying(changes)
             return .init(body: #"{"skipped":[]}"#)
         }
@@ -197,6 +200,102 @@ final class AccountScreensTests: XCTestCase {
         XCTAssertEqual(server.state.transactions.count, 1)
         XCTAssertEqual(item.categoryId, "alim")
         XCTAssertTrue(item.isTransfer && item.transferSetByUser)
+    }
+
+    private func manualForm(_ account: Account, kind: ManualEntryForm.Kind = .expense) -> ManualEntryForm {
+        let form = ManualEntryForm(account: account, kind: kind)
+        form.cents = 4590
+        return form
+    }
+
+    func testManualEntrySavesAmountSignDateBankAndCategory() async throws {
+        server.state.banks.append(AccountBank(id: "b2", name: "Outro", type: .digital, color: "#0A84FF", initialCents: 0, main: false))
+        let form = manualForm(try await account())
+        XCTAssertEqual([form.selectedBankID, form.selectedCategoryID], ["b1", "outros"])
+        form.bankID = "b2"
+        form.categoryID = "alim"
+        form.note = "  Feira  "
+        form.date = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 3, hour: 23)))
+
+        let saved = await form.save()
+
+        XCTAssertTrue(saved)
+        let item = try XCTUnwrap(server.state.transactions.first)
+        XCTAssertEqual([item.date, item.name, item.bankId, item.categoryId], ["2026-11-03", "Feira", "b2", "alim"])
+        XCTAssertEqual(item.cents, -4590)
+        XCTAssertEqual(item.source, .manual)
+        XCTAssertNil(item.dedupeKey)
+        XCTAssertFalse(item.isTransfer || item.transferSetByUser)
+        XCTAssertEqual(try localCount(), 0)
+    }
+
+    func testManualEntryRetryKeepsTheIdAndSavesOnce() async throws {
+        let form = manualForm(try await account())
+        server.postFails = true
+        var saved = await form.save()
+        XCTAssertFalse(saved)
+        XCTAssertEqual(form.error as? AccountError, .serverDown)
+
+        server.postFails = false
+        saved = await form.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(server.posts.count, 2)
+        XCTAssertEqual(server.posts[0].map(\.id), server.posts[1].map(\.id))
+        XCTAssertEqual(server.state.transactions.count, 1)
+    }
+
+    func testTwoEqualManualFormsCreateTwoEntries() async throws {
+        let account = try await account()
+        for _ in 0..<2 {
+            let saved = await manualForm(account, kind: .income).save()
+            XCTAssertTrue(saved)
+        }
+        XCTAssertEqual(server.state.transactions.map(\.cents), [4590, 4590])
+    }
+
+    func testManualEntryWithoutDescriptionUsesTheCategoryName() async throws {
+        let form = manualForm(try await account())
+        form.categoryID = "alim"
+        form.note = "   "
+        let saved = await form.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(server.state.transactions.map(\.name), ["alim"])
+    }
+
+    func testChangingTheKindReplacesOnlyACategoryThatDoesNotFit() async throws {
+        let form = manualForm(try await account())
+        form.categoryID = "alim"
+        form.setKind(.income)
+        XCTAssertEqual(form.selectedCategoryID, "outros", "back to the first")
+        form.setKind(.expense)
+        XCTAssertEqual(form.selectedCategoryID, "outros", "still fits")
+    }
+
+    func testManualEntryDoesNotSaveToABankOrCategoryThatIsGone() async throws {
+        let form = manualForm(try await account())
+        form.categoryID = "alim"
+        server.state.categories.removeAll { $0.id == "alim" } // deleted on the site
+        var saved = await form.save()
+        XCTAssertFalse(saved)
+        XCTAssertEqual(form.error as? AccountWriteProblem, .categoryGone)
+
+        server.state.banks = []
+        saved = await form.save()
+        XCTAssertFalse(saved)
+        XCTAssertEqual(form.error as? AccountWriteProblem, .bankGone)
+        XCTAssertTrue(server.posts.isEmpty)
+    }
+
+    func testDailyLimitKeepsTheBudgetChangedOnTheSiteAndItsCents() async throws {
+        let account = try await account()
+        server.state.settings.monthBudgetCents = 250_000 // changed after the last reading
+
+        try await account.saveDailyLimit(4_550)
+
+        XCTAssertEqual(server.state.settings, AccountSettings(dailyLimitCents: 4_550, monthBudgetCents: 250_000))
+        XCTAssertEqual(account.state?.settings.dailyLimitCents, 4_550)
+        XCTAssertEqual(DailyLimitView.limitText(4_550), "45,50")
+        XCTAssertEqual(DailyLimitView.limitText(10_000), "100")
     }
 
     func testWithoutAnAccountImportAndVoiceStayOnTheIPhone() async throws {
