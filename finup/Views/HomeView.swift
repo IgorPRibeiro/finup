@@ -5,13 +5,14 @@
 
 import SwiftUI
 
-/// Início: month balance, daily limit (not saved yet), spending chart and
-/// the latest movements, all from the local store.
+/// Início: month balance, daily limit, spending chart and the latest
+/// movements, from the account or else from the local store.
 struct HomeView: View {
     let store: FinanceStore
     let open: (Route) -> Void
     let showLedger: () -> Void
     let openVoice: () -> Void
+    let openAccount: () -> Void
 
     var body: some View {
         ScrollView {
@@ -21,16 +22,76 @@ struct HomeView: View {
                     UnavailableNote(text: "Os dados ainda não estão disponíveis. Desbloqueie o aparelho e abra o app de novo.")
                         .card()
                 }
-                BalanceCard(balance: SpendingSummary.monthBalance(store.points, containing: store.reference))
-                limitCard
-                SpendingCard(store: store, showLedger: showLedger)
-                recent
+                if let account = store.account, store.usesAccount {
+                    AccountStatusView(account: account)
+                    if account.state != nil {
+                        if store.localOnlyCount > 0 {
+                            UnavailableNote(text: AccountView.localOnly(store.localOnlyCount))
+                                .card(radius: 18, padding: 16)
+                        }
+                        cards
+                    }
+                } else {
+                    cards
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
         }
         .contentMargins(.bottom, 120, for: .scrollContent)
         .background(Theme.background)
+        .refreshable { await store.refresh() }
+    }
+
+    @ViewBuilder private var cards: some View {
+        BalanceCard(balance: SpendingSummary.monthBalance(store.points, containing: store.reference))
+        if let state = store.account?.state, store.usesAccount {
+            accountLimitCard(FinanceStore.money(state.settings.dailyLimitCents))
+            balancesCard
+        } else {
+            limitCard
+        }
+        SpendingCard(store: store, showLedger: showLedger)
+        recent
+    }
+
+    private func accountLimitCard(_ limit: Decimal) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Limite diário").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                LinkButton(limit > 0 ? "Ajustar" : "Definir") { open(.dailyLimit) }
+            }
+            if limit > 0 {
+                let spent = store.spentToday
+                let status = DailyLimitView.status(spent: spent, limit: limit)
+                let percent = (max(0, spent) / limit as NSDecimalNumber).doubleValue
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(spent > limit ? "Passou do limite hoje" : "Ainda pode gastar hoje")
+                            .font(.subheadline).foregroundStyle(Theme.secondary)
+                        Text(ImportFormat.money(abs(limit - spent)))
+                            .font(.title.bold().monospacedDigit())
+                    }
+                    LimitBar(fraction: status.fraction, color: status.color)
+                    Text("\(ImportFormat.money(spent)) de \(ImportFormat.money(limit)) gastos hoje (\(percent.formatted(.percent.precision(.fractionLength(0)).locale(ImportFormat.locale))))")
+                        .font(.footnote.monospacedDigit()).foregroundStyle(Theme.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Text("Defina um valor para acompanhar o gasto do dia.")
+                    .font(.subheadline).foregroundStyle(Theme.secondary)
+            }
+        }
+        .card()
+    }
+
+    private var balancesCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Saldo nos bancos").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            BankBalanceList(balances: store.balances)
+        }
+        .card()
     }
 
     private var header: some View {
@@ -54,6 +115,16 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Adicionar por voz")
+            Button(action: openAccount) {
+                Image(systemName: "person.crop.circle")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Conta")
         }
         .padding(.horizontal, 4)
         .padding(.top, 16)
@@ -92,7 +163,8 @@ struct HomeView: View {
         .padding(.horizontal, 4)
 
         if store.movements.isEmpty {
-            Text("Nada por aqui ainda. Toque em + e escolha Importar para trazer o extrato do seu banco.")
+            Text(store.usesAccount ? "Nenhum lançamento na conta ainda."
+                 : "Nada por aqui ainda. Toque em + e escolha Importar para trazer o extrato do seu banco.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
                 .card(radius: 20)
@@ -293,7 +365,8 @@ struct SpendingCard: View {
 
 // MARK: - Movement row
 
-/// No categories yet: the icon only tells income from spending.
+/// Account movements show their category; local ones have none, so the icon
+/// only tells income from spending.
 struct MovementRow: View {
     let movement: Movement
     let meta: String
@@ -304,11 +377,10 @@ struct MovementRow: View {
         let isIncome = movement.amount > 0
         let stacked = typeSize.isAccessibilitySize
         HStack(alignment: stacked ? .top : .center, spacing: 12) {
-            Image(systemName: isIncome ? "arrow.down.left" : "arrow.up.right")
+            icon(isIncome)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(isIncome ? Theme.green : Theme.tertiary)
                 .frame(width: 40, height: 40)
-                .background(isIncome ? Theme.green.opacity(0.16) : Theme.raised, in: .rect(cornerRadius: 12))
+                .background(tint.map { $0.opacity(0.16) } ?? (isIncome ? Theme.green.opacity(0.16) : Theme.raised), in: .rect(cornerRadius: 12))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(movement.title)
@@ -337,7 +409,19 @@ struct MovementRow: View {
         .padding(.vertical, 12)
         .frame(minHeight: 68)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(movement.title), \(isIncome ? "entrada" : "saída") de \(ImportFormat.money(abs(movement.amount))), \(meta)\(badge.map { ", \($0)" } ?? "")")
+        .accessibilityLabel("\(movement.title), \(isIncome ? "entrada" : "saída") de \(ImportFormat.money(abs(movement.amount))), \(spokenCategory)\(meta)\(badge.map { ", \($0)" } ?? "")")
+    }
+
+    private var tint: Color? { movement.category.map { Color(hexString: $0.color) } }
+
+    private var spokenCategory: String {
+        guard let name = movement.category?.name, !meta.contains(name) else { return "" }
+        return name + ", "
+    }
+
+    private func icon(_ isIncome: Bool) -> some View {
+        Image(systemName: movement.category.map { CategorySymbol.name($0.icon) } ?? (isIncome ? "arrow.down.left" : "arrow.up.right"))
+            .foregroundStyle(tint ?? (isIncome ? Theme.green : Theme.tertiary))
     }
 
     private func amountText(_ isIncome: Bool) -> some View {

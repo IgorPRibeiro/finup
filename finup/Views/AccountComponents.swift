@@ -1,0 +1,133 @@
+//
+//  AccountComponents.swift
+//  finup
+//
+//  Pieces the screens show only for account data.
+//
+
+import SwiftUI
+
+/// How fresh the account data on screen is, or why there is none.
+struct AccountStatusView: View {
+    let account: Account
+
+    static let unreadable = "Os dados ainda não estão disponíveis. Desbloqueie o aparelho e abra o app de novo."
+
+    var body: some View {
+        if account.isUnreadable {
+            EmptyView() // the screens already show the "unlock the device" note
+        } else if let updatedAt = account.updatedAt, account.state != nil {
+            if let error = account.refreshError {
+                Label("\(error.message) Mostrando os dados atualizados \(Self.when(updatedAt)).", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.orange)
+                    .card(radius: 18, padding: 16)
+            } else {
+                Text("Atualizado \(Self.when(updatedAt))")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondary)
+                    .padding(.horizontal, 4)
+            }
+        } else if let error = account.refreshError, !account.isRefreshing {
+            VStack(spacing: 12) {
+                Text(error.message).font(.subheadline)
+                Button("Tentar de novo") { Task { await account.refresh() } }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
+            .card()
+        } else {
+            ProgressView("Carregando…").frame(maxWidth: .infinity, minHeight: 80)
+        }
+    }
+
+    /// "às 14:32" today, else "em 29 dez, 14:32".
+    static func when(_ date: Date, now: Date = .now) -> String {
+        let time = date.formatted(.dateTime.hour().minute().locale(ImportFormat.locale))
+        if Calendar.current.isDate(date, inSameDayAs: now) { return "às \(time)" }
+        return "em \(Theme.short(date, Date.FormatStyle().day().month(.abbreviated))), \(time)"
+    }
+}
+
+/// "Sair da conta" with its confirmation; used by Conta and by an expired Entrar.
+struct SignOutButton: View {
+    let account: Account
+    var onDone: () -> Void = {}
+    @State private var confirming = false
+    @State private var error: String?
+
+    var body: some View {
+        Button(role: .destructive) { confirming = true } label: {
+            Text("Sair da conta").frame(minHeight: 44).contentShape(.rect)
+        }
+        .confirmationDialog("Sair da conta?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Sair", role: .destructive, action: signOut)
+        } message: {
+            Text("A cópia da conta sai deste aparelho. Os lançamentos que estão só no iPhone não são apagados.")
+        }
+        if let error {
+            Text(error).foregroundStyle(Theme.redText)
+        }
+    }
+
+    private func signOut() {
+        Task {
+            do {
+                try await account.signOut()
+                onDone()
+            } catch {
+                let message = (error as? AccountError ?? .storage).message
+                self.error = message
+                AccessibilityNotification.Announcement(message).post()
+            }
+        }
+    }
+}
+
+/// Total and each bank of the account.
+struct BankBalanceList: View {
+    let balances: [BankBalance]
+
+    var body: some View {
+        VStack(spacing: 12) {
+            row("Total", nil, nil, balances.reduce(0) { $0 + $1.balance })
+                .fontWeight(.semibold)
+            ForEach(balances) { row($0.name, $0.type, $0.color, $0.balance) }
+        }
+    }
+
+    private func row(_ name: String, _ type: String?, _ color: String?, _ balance: Decimal) -> some View {
+        AdaptiveRow(spacing: 8) {
+            HStack(spacing: 10) {
+                if let color {
+                    Circle().fill(Color(hexString: color)).frame(width: 10, height: 10).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                    if let type { Text(type).font(.footnote).foregroundStyle(Theme.secondary) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(ImportFormat.money(balance)).monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The site's category icons (`CATEGORY_ICONS` in Icon.tsx) as SF Symbols.
+enum CategorySymbol {
+    private static let symbols = [
+        "cart": "cart", "car": "car", "home": "house", "bolt": "bolt", "heart": "heart", "film": "film",
+        "bag": "bag", "cup": "cup.and.saucer", "book": "book", "phone": "iphone", "briefcase": "briefcase",
+        "laptop": "laptopcomputer", "trend": "chart.line.uptrend.xyaxis", "gift": "gift",
+        "refund": "arrow.uturn.backward", "dots": "ellipsis",
+    ]
+
+    static func name(_ icon: String) -> String { symbols[icon] ?? "ellipsis" }
+}
+
+extension Color {
+    /// "#RRGGBB" as the API sends it; grey when unreadable.
+    init(hexString: String) {
+        self.init(hex: UInt32(hexString.dropFirst(), radix: 16) ?? 0xAEAEB2)
+    }
+}

@@ -1,6 +1,4 @@
 import Foundation
-import os
-import Security
 
 struct VoiceAPICredentials: Equatable, Sendable {
     let baseURL: URL
@@ -66,18 +64,13 @@ enum VoiceEndpointValidator {
 
 final class KeychainVoiceCredentialsStore: VoiceCredentialsStoring, Sendable {
     private static let accountName = "voice_api_credentials"
-    #if DEBUG
-    /// Fallback estritamente em RAM apenas quando o binário roda sem assinatura (`CODE_SIGNING_ALLOWED=NO`),
-    /// onde o daemon do simulador retorna `errSecMissingEntitlement` (-34018).
-    private static let unsignedMemoryFallback = OSAllocatedUnfairLock(initialState: [String: Data]())
-    #endif
 
     private struct StoredPayload: Codable, Sendable {
         let baseURL: String
         let token: String
     }
 
-    private let service: String
+    private let item: KeychainItem
     private let fallbackBaseURLString: String?
     private let fallbackToken: String?
 
@@ -86,7 +79,7 @@ final class KeychainVoiceCredentialsStore: VoiceCredentialsStoring, Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         infoDictionary: [String: Any]? = Bundle.main.infoDictionary
     ) {
-        self.service = service
+        self.item = KeychainItem(service: service, account: Self.accountName)
         self.fallbackBaseURLString = Self.resolveFallbackBaseURL(
             environment: environment,
             infoDictionary: infoDictionary
@@ -98,31 +91,9 @@ final class KeychainVoiceCredentialsStore: VoiceCredentialsStoring, Sendable {
     }
 
     func load() throws -> VoiceAPICredentials? {
-        let query: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: Self.accountName,
-            kSecReturnData: true,
-            kSecMatchLimit: kSecMatchLimitOne
-        ]
-
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-
-        if status == errSecItemNotFound {
-            return try loadBootstrapFallback()
-        }
-        #if DEBUG
-        if status == errSecMissingEntitlement {
-            guard let fallbackData = Self.unsignedMemoryFallback.withLock({ $0[service] }) else {
-                return try loadBootstrapFallback()
-            }
-            return try decodeCredentials(from: fallbackData)
-        }
-        #endif
-        guard status == errSecSuccess, let data = item as? Data else {
-            throw VoiceAPIError.missingConfiguration
-        }
+        let data: Data?
+        do { data = try item.read() } catch { throw VoiceAPIError.missingConfiguration }
+        guard let data else { return try loadBootstrapFallback() }
         return try decodeCredentials(from: data)
     }
 
@@ -136,45 +107,11 @@ final class KeychainVoiceCredentialsStore: VoiceCredentialsStoring, Sendable {
         let payload = StoredPayload(baseURL: validatedURL.absoluteString, token: trimmedToken)
         let encoded = try JSONEncoder().encode(payload)
 
-        try clear()
-
-        let addQuery: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: Self.accountName,
-            kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            kSecValueData: encoded
-        ]
-        let status = SecItemAdd(addQuery as CFDictionary, nil)
-        #if DEBUG
-        if status == errSecMissingEntitlement {
-            Self.unsignedMemoryFallback.withLock { $0[service] = encoded }
-            return
-        }
-        #endif
-        guard status == errSecSuccess else {
-            throw VoiceAPIError.missingConfiguration
-        }
+        do { try item.write(encoded) } catch { throw VoiceAPIError.missingConfiguration }
     }
 
     func clear() throws {
-        #if DEBUG
-        _ = Self.unsignedMemoryFallback.withLock { $0.removeValue(forKey: service) }
-        #endif
-        let deleteQuery: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: Self.accountName
-        ]
-        let status = SecItemDelete(deleteQuery as CFDictionary)
-        #if DEBUG
-        if status == errSecMissingEntitlement {
-            return
-        }
-        #endif
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw VoiceAPIError.missingConfiguration
-        }
+        do { try item.delete() } catch { throw VoiceAPIError.missingConfiguration }
     }
 
     func decodeCredentials(from data: Data) throws -> VoiceAPICredentials {

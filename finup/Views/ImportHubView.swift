@@ -27,28 +27,33 @@ struct ImportHubView: View {
                 dropZone
                 steps
 
-                Text("Resumo da última importação").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                if let last = batches.first {
-                    summary(last)
+                // Both come from Core Data, which the account screens do not show.
+                if store.usesAccount {
+                    UnavailableNote(text: "Com a conta, o que você importar aqui fica só neste iPhone e não aparece no Início nem no Extrato.")
                 } else {
-                    Text("Nenhuma importação ainda.")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondary)
-                        .card(radius: 20)
-                }
-
-                if batches.count > 1 {
-                    Text("Histórico").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                    VStack(spacing: 0) {
-                        ForEach(Array(batches.dropFirst().enumerated()), id: \.element.id) { index, batch in
-                            historyRow(batch)
-                                .overlay(alignment: .top) {
-                                    if index > 0 { Theme.separator.frame(height: 1) }
-                                }
-                        }
+                    Text("Resumo da última importação").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    if let last = batches.first {
+                        summary(last)
+                    } else {
+                        Text("Nenhuma importação ainda.")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                            .card(radius: 20)
                     }
-                    .padding(.horizontal, 16)
-                    .background(Theme.card, in: .rect(cornerRadius: 20))
+
+                    if batches.count > 1 {
+                        Text("Histórico").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                        VStack(spacing: 0) {
+                            ForEach(Array(batches.dropFirst().enumerated()), id: \.element.id) { index, batch in
+                                historyRow(batch)
+                                    .overlay(alignment: .top) {
+                                        if index > 0 { Theme.separator.frame(height: 1) }
+                                    }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .background(Theme.card, in: .rect(cornerRadius: 20))
+                    }
                 }
             }
             .padding(16)

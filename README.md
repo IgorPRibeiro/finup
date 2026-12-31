@@ -26,10 +26,11 @@ Os dados das imagens são inventados.
 App iOS:
 
 - Importa OFX e CSV, com revisão antes de salvar, e não duplica lançamentos já importados.
+- Entra (opcional) com a conta da web e mostra os lançamentos, saldos, categorias e limite diário dela, só para leitura, com a última leitura disponível sem internet.
 - Mostra o resumo do mês, os gastos por período e o extrato com filtro por mês e banco.
 - Deixa transferências entre contas próprias e pagamento de fatura fora de receita e despesa, e abate estornos.
 - Lança por voz: grava até 15 segundos, envia à API, abre a revisão e salva no aparelho.
-- Tem as telas de lançamento manual e de limite diário, que **ainda não salvam** ([#20](https://github.com/IgorPRibeiro/finup/issues/20), [#21](https://github.com/IgorPRibeiro/finup/issues/21)). Categorias ainda não existem no app.
+- Tem as telas de lançamento manual e de limite diário, que **ainda não salvam** ([#20](https://github.com/IgorPRibeiro/finup/issues/20), [#21](https://github.com/IgorPRibeiro/finup/issues/21)). Categorias só aparecem com a conta.
 
 Web:
 
@@ -40,11 +41,11 @@ Web:
 
 ## Arquitetura
 
-- `finup/`: app iOS. SwiftUI hospedado no UIKit, dados em Core Data no aparelho. Testes em `finupTests/`.
+- `finup/`: app iOS. SwiftUI hospedado no UIKit, dados em Core Data no aparelho ou lidos da conta da web. Testes em `finupTests/`.
 - `web/`: Vite, React e TypeScript. Chama a API na mesma origem (`/v1`).
-- `api/`: Node 26 sem dependências. Guarda os dados da web em SQLite e interpreta os lançamentos por voz pela [OpenRouter](https://openrouter.ai).
+- `api/`: Node 26 sem dependências. Guarda os dados da conta em SQLite e interpreta os lançamentos por voz pela [OpenRouter](https://openrouter.ai).
 
-O app iOS e a web **ainda não sincronizam**: cada um tem os seus dados.
+O app iOS lê a conta da web, mas **ainda não grava nela**: o que é importado ou lançado no iPhone fica só no iPhone.
 
 ## Como rodar
 
@@ -88,6 +89,8 @@ Abra o endereço que o Vite mostrar (normalmente `http://localhost:5173`). Se a 
 
 Precisa do Xcode 27 e do iOS 27. Abra `finup.xcodeproj` e rode o scheme `finup QA` no simulador: ele usa um bundle id separado e carrega dados sintéticos. Para instalar num aparelho, troque o time de assinatura e o bundle id pelos seus.
 
+Para ver a conta da web, toque no ícone de conta no Início e informe o endereço do seu site (o da web, não o da API), o e-mail e a senha. Para já vir preenchido, defina `FINUP_SITE_URL` no `Config/Secrets.local.xcconfig`.
+
 Para a voz, informe a URL e o `API_TOKEN` da sua API na tela "Configurar API". Em build de desenvolvimento também dá para copiar `Config/Secrets.local.xcconfig.example` para `Config/Secrets.local.xcconfig`; `http://localhost` só é aceito nesses builds.
 
 ### Testes
@@ -111,13 +114,13 @@ O workflow `.github/workflows/api.yml` publica a API por SSH a cada push na `mas
 
 ## Onde ficam os dados e privacidade
 
-- **iOS:** os lançamentos ficam no aparelho, em Core Data, com proteção de arquivo completa e fora do backup do iCloud. Na voz, o áudio vai para a sua API, que o envia à OpenRouter para transcrever e interpretar, pedindo provedores que não coletem os dados. A API não grava o áudio nem a transcrição.
+- **iOS:** os lançamentos importados e por voz ficam no aparelho, em Core Data, com proteção de arquivo completa e fora do backup do iCloud. Com a conta, o app guarda também uma cópia da última leitura (mesma proteção) e o cookie da sessão no Keychain, nunca a senha; sair apaga os dois. Na voz, o áudio vai para a sua API, que o envia à OpenRouter para transcrever e interpretar, pedindo provedores que não coletem os dados. A API não grava o áudio nem a transcrição.
 - **Web:** o arquivo do extrato é lido no navegador; os lançamentos confirmados vão para a API e ficam em SQLite no seu servidor, com cópias diárias no mesmo volume. Os dados não têm criptografia de ponta a ponta: quem administra o servidor consegue lê-los.
 - Não há intermediário de integração bancária: o Finup não pede a senha do seu banco.
 
 ## Limitações conhecidas
 
-- iOS e web não sincronizam ([#5](https://github.com/IgorPRibeiro/finup/issues/5), [#61](https://github.com/IgorPRibeiro/finup/issues/61), [#62](https://github.com/IgorPRibeiro/finup/issues/62)).
+- O iOS só lê a conta da web: não grava nela ([#61](https://github.com/IgorPRibeiro/finup/issues/61)) nem envia o que já está no iPhone ([#62](https://github.com/IgorPRibeiro/finup/issues/62)).
 - Não há conexão automática com bancos; só importação de arquivo ([plano](PLANO.md), [#19](https://github.com/IgorPRibeiro/finup/issues/19)).
 - No iOS, lançamento manual e limite diário não são salvos ([#20](https://github.com/IgorPRibeiro/finup/issues/20), [#21](https://github.com/IgorPRibeiro/finup/issues/21)).
 - A detecção de transferência e fatura usa regras e pode errar; dá para corrigir à mão.
