@@ -19,7 +19,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: |
           xcodebuild test -project finup.xcodeproj -scheme finup \
             -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
