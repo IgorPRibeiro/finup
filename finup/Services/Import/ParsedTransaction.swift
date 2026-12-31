@@ -19,4 +19,23 @@ struct ParsedTransaction: Equatable, Sendable {
     let externalIdentifier: String?
     /// The original line(s) the value was parsed from, kept for audit/review.
     let rawLine: String
+
+    /// Lookup only. Never overwrite a key from a previous parser.
+    struct Fields: Equatable, Sendable {
+        let description: String
+        let externalIdentifier: String?
+
+        init(_ description: String, _ identifier: String?) {
+            self.description = description.isEmpty ? "Lançamento sem descrição" : description
+            self.externalIdentifier = identifier.flatMap { $0.isEmpty ? nil : $0 }
+        }
+    }
+    var previousFields: Fields?
+}
+
+extension ParsedTransaction {
+    init(date: Date, amount: Decimal, current: Fields, previous: Fields, rawLine: String) {
+        self.init(date: date, amount: amount, description: current.description, externalIdentifier: current.externalIdentifier,
+                  rawLine: rawLine, previousFields: previous == current ? nil : previous)
+    }
 }

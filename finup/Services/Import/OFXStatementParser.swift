@@ -15,8 +15,9 @@ import Foundation
 /// XML parser.
 struct OFXStatementParser: StatementParser {
     func parse(data: Data) throws -> ParsedStatement {
-        let text = try StatementText.decode(data, declaredCharset: Self.declaredCharset(in: data))
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let decoded = try StatementText.decode(data, declaredCharset: Self.declaredCharset(in: data))
+        let text = decoded.text
+        guard !StatementText.trimmed(text).isEmpty else {
             throw StatementImportError.emptyFile
         }
 
@@ -58,19 +59,15 @@ struct OFXStatementParser: StatementParser {
                 throw StatementImportError.invalidRow(line: line, field: .amount)
             }
 
-            let description = [Self.value(for: "NAME", in: body), Self.value(for: "MEMO", in: body)]
-                .compactMap { $0 }
-                .filter { !$0.isEmpty }
-                .joined(separator: " - ")
-            transactions.append(
-                ParsedTransaction(
-                    date: date,
-                    amount: amount,
-                    description: description.isEmpty ? "Lançamento sem descrição" : description,
-                    externalIdentifier: Self.value(for: "FITID", in: body),
-                    rawLine: "<STMTTRN>\(body)</STMTTRN>"
-                )
-            )
+            func fields(previous: StatementText? = nil) -> ParsedTransaction.Fields {
+                func read(_ tag: String) -> String? {
+                    Self.values(for: tag, in: body, limit: 1, previous: previous).first
+                }
+                let description = [read("NAME"), read("MEMO")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " - ")
+                return ParsedTransaction.Fields(description, read("FITID"))
+            }
+            transactions.append(ParsedTransaction(date: date, amount: amount, current: fields(), previous: fields(previous: decoded),
+                                                  rawLine: "<STMTTRN>\(body)</STMTTRN>"))
         }
         return ParsedStatement(transactions: transactions, account: account)
     }
@@ -130,13 +127,20 @@ struct OFXStatementParser: StatementParser {
     }
 
     /// Text after each `<TAG>` up to the next `<` or line break, trimmed.
-    private static func values(for tag: String, in text: String, limit: Int = .max) -> [String] {
+    private static func values(for tag: String, in text: String, limit: Int = .max, previous: StatementText? = nil) -> [String] {
+        // A combining mark can share a Character with the closing ">".
+        // The old, nonliteral search missed the tag, which also affected its key.
+        let options: String.CompareOptions = previous == nil ? [.caseInsensitive, .literal] : .caseInsensitive
         var results: [String] = []
         var searchStart = text.startIndex
         while results.count < limit,
-              let match = text.range(of: "<\(tag)>", options: .caseInsensitive, range: searchStart..<text.endIndex) {
-            let value = text[match.upperBound...].prefix { $0 != "<" && $0 != "\r" && $0 != "\n" && $0 != "\r\n" }
-            results.append(value.trimmingCharacters(in: .whitespacesAndNewlines))
+              let match = text.range(of: "<\(tag)>", options: options, range: searchStart..<text.endIndex) {
+            let value = text.unicodeScalars[match.upperBound...].prefix { $0 != "<" && $0 != "\r" && $0 != "\n" }
+            if let previous {
+                results.append(previous.previousText(String(value)).trimmingCharacters(in: .whitespacesAndNewlines))
+            } else {
+                results.append(StatementText.trimmed(String(value)))
+            }
             searchStart = value.endIndex
         }
         return results
