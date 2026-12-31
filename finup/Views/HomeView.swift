@@ -13,6 +13,7 @@ struct HomeView: View {
     let showLedger: () -> Void
     let openVoice: () -> Void
     let openAccount: () -> Void
+    let openUpload: () -> Void
 
     var body: some View {
         ScrollView {
@@ -26,8 +27,19 @@ struct HomeView: View {
                     AccountStatusView(account: account)
                     if account.state != nil {
                         if store.localOnlyCount > 0 {
-                            UnavailableNote(text: AccountView.localOnly(store.localOnlyCount))
+                            Button(action: openUpload) {
+                                HStack {
+                                    UnavailableNote(text: AccountView.localOnly(store.localOnlyCount))
+                                    Image(systemName: "chevron.right")
+                                        .foregroundStyle(Theme.secondary)
+                                        .accessibilityHidden(true)
+                                }
+                                .frame(minHeight: 44)
                                 .card(radius: 18, padding: 16)
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Abre o envio para a conta")
                         }
                         cards
                     }

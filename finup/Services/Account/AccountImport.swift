@@ -54,26 +54,35 @@ enum AccountImport {
         return changes
     }
 
-    /// The parsers only accept two decimals, so the product is a whole number.
-    private static func cents(_ amount: Decimal) -> Int {
-        Int("\(amount * 100)")!
+    /// The parsers only accept two decimals, so the rounding changes nothing for them.
+    static func cents(_ amount: Decimal) -> Int {
+        var value = amount * 100, whole = Decimal()
+        NSDecimalRound(&whole, &value, 0, .plain)
+        return Int("\(whole)")!
     }
 
     /// Cut at 200 UTF-16 units, as `slice(0, 200).toWellFormed()`: a split pair becomes U+FFFD.
-    static func name(_ description: String) -> String {
-        String(decoding: description.utf16.prefix(200), as: UTF16.self)
+    static func name(_ description: String, max: Int = 200) -> String {
+        String(decoding: description.utf16.prefix(max), as: UTF16.self)
     }
 
     /// `occurrences` counts identical rows without an ID within the file.
     private static func dedupeKey(bankId: String, date: String, cents: Int, parsed: ParsedTransaction,
                                   occurrences: inout [String: Int]) -> String {
-        if let external = parsed.externalIdentifier, !trimmed(external).isEmpty {
+        let key = baseKey(bankId: bankId, date: date, cents: cents, description: parsed.description,
+                          externalIdentifier: parsed.externalIdentifier)
+        guard key.hasPrefix("hash:") else { return key }
+        occurrences[key, default: 0] += 1
+        return DedupeKey.occurrence(key, occurrences[key, default: 1])
+    }
+
+    /// The key before the `#n` of repeated rows: `ext:` with a bank ID, else `hash:`.
+    static func baseKey(bankId: String, date: String, cents: Int, description: String, externalIdentifier: String?) -> String {
+        if let external = externalIdentifier, !trimmed(external).isEmpty {
             let key = "ext:\(bankId)|\(external)"
             return key.utf16.count <= 200 ? key : "ext:\(bankId)|sha256:\(sha256(external))"
         }
-        let key = "hash:" + sha256("\(bankId)|\(date)|\(cents)|\(trimmed(parsed.description).lowercased(with: Locale(identifier: "en_US")))")
-        occurrences[key, default: 0] += 1
-        return DedupeKey.occurrence(key, occurrences[key, default: 1])
+        return "hash:" + sha256("\(bankId)|\(date)|\(cents)|\(trimmed(description).lowercased(with: Locale(identifier: "en_US")))")
     }
 
     /// JavaScript's `trim()`: its set differs from Foundation's (U+0085, U+FEFF, U+200B).
@@ -85,7 +94,7 @@ enum AccountImport {
         return String(String.UnicodeScalarView(scalars))
     }
 
-    private static func sha256(_ text: String) -> String {
+    static func sha256(_ text: String) -> String {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }

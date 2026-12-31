@@ -169,4 +169,8 @@ A conta do site passa a ser a fonte dos dados do app.
 
 1. Ler a conta ([#5](https://github.com/IgorPRibeiro/finup/issues/5)).
 2. Gravar na conta ([#61](https://github.com/IgorPRibeiro/finup/issues/61)). Lançamento manual ([#20](https://github.com/IgorPRibeiro/finup/issues/20)) e limite diário ([#21](https://github.com/IgorPRibeiro/finup/issues/21)) usam o mesmo caminho. Repetir todo mês ficou para a [#74](https://github.com/IgorPRibeiro/finup/issues/74).
-3. Enviar para a conta o que está no iPhone ([#62](https://github.com/IgorPRibeiro/finup/issues/62)).
+3. Enviar para a conta o que está no iPhone ([#62](https://github.com/IgorPRibeiro/finup/issues/62)), pela tela Conta ou pelo aviso do Início, com revisão antes. O Core Data só é lido.
+   - Cada banco/conta do iPhone vai para um banco da conta, existente ou criado no envio. A sugestão é o criado por um envio anterior; senão o que tiver 3 lançamentos iguais a mais (mesma data, valor e descrição) que o de mesmo nome; senão o de mesmo nome.
+   - Já está na conta se tiver, nesta ordem: o mesmo id; a mesma chave do site; ou mesma data, centavos e descrição (sem acento e maiúsculas), no mesmo banco ou quando um dos dois foi digitado ou falado.
+   - Vai em blocos de 1.000; parar no meio e continuar não duplica.
+   - O aviso "só neste iPhone" conta o que é mais novo (`createdAt`) que o último envio completo, guardado por conta em UserDefaults.

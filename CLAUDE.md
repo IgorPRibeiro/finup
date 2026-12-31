@@ -18,8 +18,9 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 - `finup/SceneDelegate.swift` — janela com `RootView` (SwiftUI) e o coordinator de importação.
 - `finup/Views/RootView.swift` — tema "Finup — Dark", barra flutuante Início/Extrato e menu + em Liquid Glass.
 - `finup/Views/FinanceStore.swift` — dados das telas: a conta quando há uma, senão o Core Data (só grava a marcação manual de transferência, no mesmo lugar de onde lê); recarrega em `StatementImported` e `Account.changed`.
-- `finup/Services/Account/` — conta do Finup Web (leitura e gravação por `Account.commit`; com conta, nada é gravado no Core Data): API pelo endereço do site, cookie no Keychain (`KeychainItem`, também usado pela voz), última leitura em `AccountCache`; decisões no `PLANO.md` (Marco 4).
+- `finup/Services/Account/` — conta do Finup Web (leitura e gravação por `Account.commit`; com conta, nada é gravado no Core Data; envio do que está no iPhone em `LocalUpload` (puro) e `LocalUploadModel`, que guarda a marca do aviso em UserDefaults): API pelo endereço do site, cookie no Keychain (`KeychainItem`, também usado pela voz), última leitura em `AccountCache`; decisões no `PLANO.md` (Marco 4).
 - `finup/Views/LoginView.swift`, `AccountView.swift`, `AccountComponents.swift` — Entrar, Conta, estado da atualização, erro de gravação, saldos e ícones de categoria.
+- `finup/Views/LocalUploadView.swift` — revisão, progresso e resultado do envio para a conta.
 - `finup/Views/NewBankView.swift` — novo banco da conta e o seletor de banco usado na importação e na voz.
 - `finup/Views/HomeView.swift`, `LedgerView.swift`, `ImportHubView.swift` — Início, Extrato, Importar (dados reais).
 - `finup/Services/BankList.swift` + `finup/Views/MyBanksView.swift` — lista "Meus bancos" (UserDefaults `myBanks`) usada nos seletores de banco; "Editar bancos…" abre a tela.
