@@ -109,7 +109,7 @@ Dinheiro em centavos inteiros com sinal (negativo = gasto). Datas são dias civi
 | `POST /v1/session` `{ email, password }` | 204 + cookie; 401 `invalid_credentials`; 429 `too_many_attempts` |
 | `GET /v1/session` | 200 `{ email }`; 401 `unauthorized` |
 | `DELETE /v1/session` | 204 |
-| `GET /v1/state` | 200 `{ banks, categories, transactions, settings }` |
+| `GET /v1/state` | 200 `{ banks, categories, transactions, shopping, settings }` |
 | `POST /v1/changes` | 200 `{ skipped: [ids] }`; 400 `invalid_change`; 413 `too_large` |
 | `POST /v1/voice-entries` | a mesma do iOS (Bearer). Na web usa a sessão e exige `Sec-Fetch-Site: same-origin`; sem ele, 403 `forbidden` |
 
@@ -117,11 +117,12 @@ Dinheiro em centavos inteiros com sinal (negativo = gasto). Datas são dias civi
 type Bank = { id: string; name: string; type: 'Conta corrente' | 'Conta digital' | 'Poupança' | 'Cartão de crédito' | 'Dinheiro'; color: string /* #RRGGBB */; initialCents: number; main: boolean }
 type Category = { id: string; name: string; icon: string; color: string; kind: 'gasto' | 'receita' | 'ambos' }
 type Transaction = { id: string; date: string; name: string; categoryId: string; bankId: string; cents: number; source: 'Manual' | 'Importado'; isTransfer: boolean; transferSetByUser: boolean; dedupeKey: string | null }
+type ShoppingItem = { id: string; name: string /* até 100 */; quantity: string /* até 20; '' = não informada */; done: boolean }
 type Settings = { dailyLimitCents: number; monthBudgetCents: number } // 0 = não definido
 
 type Changes = {
-  put?: { banks?: Bank[]; categories?: Category[]; transactions?: Transaction[] } // cria ou substitui pelo id
-  delete?: { banks?: string[]; categories?: string[]; transactions?: string[] }
+  put?: { banks?: Bank[]; categories?: Category[]; transactions?: Transaction[]; shopping?: ShoppingItem[] } // cria ou substitui pelo id
+  delete?: { banks?: string[]; categories?: string[]; transactions?: string[]; shopping?: string[] }
   settings?: Settings
 }
 ```
@@ -131,6 +132,8 @@ type Changes = {
 - Depois de aplicar: todo lançamento aponta para banco e categoria existentes; havendo bancos, exatamente um é `main`; a categoria `outros` sempre existe. Se não, 400 e nada muda. Excluir um banco exige mover os lançamentos dele na mesma chamada.
 - Limites: 2 MB e 5.000 lançamentos por chamada, somando `put` e `delete`. Consequência: um banco com mais de 5.000 lançamentos não pode ser excluído numa chamada só.
 - Outros erros: 400 `invalid_request` (login malformado), 403 `forbidden` (outro site), 415 `unsupported_media_type`, 500 `internal`. Sair sem sessão também dá 204.
+- A resposta de `POST /v1/changes` não pode ganhar campos que não sejam listas de textos: o app já instalado recusaria a resposta. Campo novo em `GET /v1/state` é ignorado por ele.
+- O schema tem versão (`PRAGMA user_version`) e migra ao abrir, em sequência (`MIGRATIONS` em `api/src/db.js`); a API copia o banco antes. Uma migração publicada não se edita.
 - Banco de dados novo já vem com as 11 categorias do design (`alim`, `transp`, … `outros`) e nenhum banco.
 - `dedupeKey` segue as regras do iOS (`DedupeKey.swift`), mas usa o id do banco no lugar do nome, para renomear não duplicar: `ext:<bankId>|<FITID>` ou `hash:<sha256 de bankId|data|centavos|descrição normalizada>`, com sufixo `#n` na enésima repetição dentro do arquivo.
 
@@ -183,6 +186,12 @@ Funções novas e ajustes visuais, depois que app e site usam os mesmos dados.
 - Novo logo no app e no site ([#84](https://github.com/IgorPRibeiro/finup/issues/84)).
 - Lista de compras ([#85](https://github.com/IgorPRibeiro/finup/issues/85)).
 - Cor do ícone de saída na lista de lançamentos do iOS ([#88](https://github.com/IgorPRibeiro/finup/issues/88)).
+
+### Lista de compras
+
+- Uma lista só por conta, a mesma no app e no site: item, quantidade em texto livre ("2", "500 g") e marcado ou não.
+- No iOS exige conta e não tem versão local. Cada ação lê a conta antes de gravar: marcar não desfaz um nome mudado no site, e item excluído lá não volta.
+- Sem preço estimado e sem criar o gasto ao concluir: o valor certo só existe no caixa, e o gasto já entra pelo lançamento manual, pela voz ou pelo extrato. Rever se a falta aparecer no uso.
 
 ## Marco 6 — App Android
 
