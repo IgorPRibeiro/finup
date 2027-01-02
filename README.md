@@ -1,8 +1,8 @@
 # Finup
 
-Finup is a personal finance app for Brazilian bank statements (OFX/CSV), with an iOS app (SwiftUI, Core Data), a web app (React) and a small Node API. It does not use any bank aggregator. The rest of this document is in Portuguese.
+Finup is a personal finance app for Brazilian bank statements (OFX/CSV, and Itaú credit card bills in PDF), with an iOS app (SwiftUI, Core Data), a web app (React) and a small Node API. It does not use any bank aggregator. The rest of this document is in Portuguese.
 
-O Finup reúne extratos de bancos brasileiros para acompanhar os gastos do mês. Os arquivos OFX e CSV são exportados no banco e importados por você.
+O Finup reúne extratos de bancos brasileiros para acompanhar os gastos do mês. Os arquivos OFX e CSV (ou a fatura do cartão Itaú em PDF) são exportados no banco e importados por você.
 
 ## Telas
 
@@ -25,7 +25,7 @@ Os dados das imagens são inventados.
 
 App iOS:
 
-- Importa OFX e CSV, com revisão antes de salvar, e não duplica lançamentos já importados.
+- Importa OFX, CSV e a fatura do cartão Itaú em PDF, com revisão antes de salvar, e não duplica lançamentos já importados.
 - Entra (opcional) com a conta da web e mostra os lançamentos, saldos, categorias e limite diário dela, com a última leitura disponível sem internet. Com a conta, o que é importado, falado, digitado ou marcado como transferência é gravado nela (e não no aparelho), e dá para adicionar bancos.
 - Envia para a conta o que já estava no iPhone, com revisão antes (banco de destino, novos e repetidos, totais por mês), sem apagar nada do aparelho.
 - Mostra o resumo do mês, os gastos por período e o extrato com filtro por mês e banco.
@@ -37,7 +37,7 @@ Web:
 
 - Entrar com e-mail e senha (uma conta só).
 - Início, Extrato, lançamento manual, por texto e por voz.
-- Importação de OFX e CSV com revisão.
+- Importação de OFX, CSV e da fatura do cartão Itaú em PDF, com revisão.
 - Bancos, categorias, limite diário e orçamento do mês.
 
 ## Arquitetura
@@ -127,6 +127,7 @@ O workflow `.github/workflows/api.yml` publica a API por SSH a cada push na `mas
 - Não há conexão automática com bancos; só importação de arquivo ([plano](PLANO.md), [#19](https://github.com/IgorPRibeiro/finup/issues/19)).
 - A detecção de transferência e fatura usa regras e pode errar; dá para corrigir à mão.
 - OFX só em BRL.
+- PDF: só a fatura do cartão Itaú, sem senha ([#82](https://github.com/IgorPRibeiro/finup/issues/82)). A soma lida é comparada com o total impresso, e a revisão avisa quando não bate.
 
 A lista completa está em [CLAUDE.md](CLAUDE.md#limitações-conhecidas).
 

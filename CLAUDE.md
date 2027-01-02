@@ -12,7 +12,7 @@ App iOS pessoal (Swift, SwiftUI hospedado no UIKit, Core Data) para centralizar 
 
 ## Estrutura (primeiro marco)
 
-- `finup/Services/Import/` — parsers CSV/OFX, `TransactionImporter`, dedupe.
+- `finup/Services/Import/` — parsers CSV/OFX/PDF (fatura Itaú), `TransactionImporter`, dedupe. A regra do PDF é a mesma de `web/src/lib/import/itau.ts`: as descrições têm de sair iguais (entram na `dedupeKey`), e os dois testam o mesmo `web/test/fatura-itau.pdf` (sintético, gerado por `web/test/make-fatura.ts`).
 - `finup/Persistence/PersistenceController.swift` — stack Core Data (modelo compartilhado).
 - `finup/Controllers/StatementImportCoordinator.swift` — fluxo: banco + conta/cartão → seletor de arquivo → revisão → salvar.
 - `finup/SceneDelegate.swift` — janela com `RootView` (SwiftUI) e o coordinator de importação.
@@ -49,5 +49,6 @@ Scheme compartilhado `finup QA` (configuração QA: bundle `com.igorpr.finup.qa`
 - "Inverter sinais" (fatura com compra positiva) troca só o valor salvo; a `dedupeKey` sai sempre do valor original do arquivo.
 - Transferências entre contas próprias (par de mesmo valor, sinais opostos, contas diferentes, ≤ 2 dias; pareamento guloso) e pagamento de fatura ficam fora de receita/despesa; marcação manual no menu de contexto do Extrato. Boleto com "pagamento fatura" na descrição (ex.: conta de luz) é tratado como fatura até ser desmarcado à mão.
 - Sem FITID/ID, lançamentos idênticos no mesmo arquivo são contados por ocorrência (chave com sufixo `#n`); reimportar um arquivo editado com menos repetições não remove nada.
-- Mês do extrato é inferido pelas datas.
+- Mês do extrato é inferido pelas datas (sem conta, só ele é importado; a fatura em PDF entra inteira, porque cobre dois meses).
+- PDF: só a fatura do cartão Itaú, lida no aparelho/navegador. Compra parcelada entra no mês da fatura (data da compra + n-1 meses); "próximas faturas" fica de fora; compra internacional e repasse de IOF ainda não foram conferidos com um exemplo real. Total impresso diferente do lido vira aviso na revisão, não erro.
 - OFX rejeita moeda diferente de BRL. Datas são dias civis guardados à meia-noite UTC e exibidas em UTC (corretas); "hoje" e lançamentos manuais/por voz usam o dia civil local (`FinanceStore.today`).
