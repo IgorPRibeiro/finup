@@ -174,3 +174,16 @@ A conta do site passa a ser a fonte dos dados do app.
    - Já está na conta se tiver, nesta ordem: o mesmo id; a mesma chave do site; ou mesma data, centavos e descrição (sem acento e maiúsculas), no mesmo banco ou quando um dos dois foi digitado ou falado.
    - Vai em blocos de 1.000; parar no meio e continuar não duplica.
    - O aviso "só neste iPhone" conta o que é mais novo (`createdAt`) que o último envio completo, guardado por conta em UserDefaults.
+
+## Marco 5 — Novidades no app e no site
+
+Funções novas e ajustes visuais, depois que app e site usam os mesmos dados.
+
+- Lançamento que se repete todo mês ([#74](https://github.com/IgorPRibeiro/finup/issues/74)).
+- Novo logo no app e no site ([#84](https://github.com/IgorPRibeiro/finup/issues/84)).
+- Lista de compras ([#85](https://github.com/IgorPRibeiro/finup/issues/85)).
+- Cor do ícone de saída na lista de lançamentos do iOS ([#88](https://github.com/IgorPRibeiro/finup/issues/88)).
+
+## Marco 6 — App Android
+
+App em React Native com a mesma conta do iOS e do site ([#83](https://github.com/IgorPRibeiro/finup/issues/83)). O app iOS continua em Swift.
