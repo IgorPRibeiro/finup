@@ -137,7 +137,7 @@ struct UnavailableNote: View {
 
 // MARK: - Root
 
-enum Route: Hashable { case importHub, dailyLimit }
+enum Route: Hashable { case importHub, dailyLimit, shopping }
 
 /// App shell: Início/Extrato with a floating Liquid Glass bar and the "+" menu.
 struct RootView: View {
@@ -156,6 +156,8 @@ struct RootView: View {
     @State private var ledgerFilter: LedgerView.Filter = .all
     /// Kept here so a limit not yet saved survives an expired session.
     @State private var limitDraft: Int?
+    /// Same for the shopping list: the typed item and the ones not saved yet.
+    @State private var shopping: ShoppingList?
 
     enum Tab: String, CaseIterable { case home = "Início", ledger = "Extrato" }
 
@@ -163,7 +165,7 @@ struct RootView: View {
         NavigationStack(path: $path) {
             Group {
                 switch tab {
-                case .home: HomeView(store: store, open: { limitDraft = nil; path.append($0) }, showLedger: { tab = .ledger }, openVoice: { entry = .voice }, openAccount: { entry = .account }, openUpload: { entry = .upload })
+                case .home: HomeView(store: store, open: { limitDraft = nil; shopping = shopping ?? ShoppingList(account: store.account); path.append($0) }, showLedger: { tab = .ledger }, openVoice: { entry = .voice }, openAccount: { entry = .account }, openUpload: { entry = .upload })
                 case .ledger: LedgerView(store: store, selectedMonth: $ledgerMonth, filter: $ledgerFilter, bank: $ledgerBank)
                 }
             }
@@ -178,6 +180,8 @@ struct RootView: View {
                     }
                 case .dailyLimit:
                     DailyLimitView(store: store, edited: $limitDraft)
+                case .shopping:
+                    if let shopping { ShoppingListView(list: shopping) }
                 }
             }
         }

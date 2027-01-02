@@ -22,4 +22,5 @@ export const state = (): State => ({
   categories: [{ id: 'outros', name: 'Outros', icon: 'dots', color: '#AEAEB2', kind: 'ambos' }],
   transactions: [tx('t1'), tx('t2', { cents: 5_000 })],
   settings: { dailyLimitCents: 0, monthBudgetCents: 0 },
+  shopping: [],
 })

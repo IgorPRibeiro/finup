@@ -32,6 +32,7 @@ App iOS:
 - Deixa transferências entre contas próprias e pagamento de fatura fora de receita e despesa, e abate estornos.
 - Lança por voz: grava até 15 segundos, envia à API, abre a revisão e salva no aparelho ou, com a conta, nela (com banco e categoria).
 - Salva na conta o lançamento manual (com banco e categoria) e o limite diário; sem conta, essas duas telas pedem para entrar. Categorias só aparecem com a conta.
+- Lista de compras na conta, a mesma do site.
 
 Web:
 
@@ -39,6 +40,7 @@ Web:
 - Início, Extrato, lançamento manual, por texto e por voz.
 - Importação de OFX, CSV e da fatura do cartão Itaú em PDF, com revisão.
 - Bancos, categorias, limite diário e orçamento do mês.
+- Lista de compras.
 
 ## Arquitetura
 

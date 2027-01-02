@@ -14,11 +14,12 @@ export type Transaction = {
   transferSetByUser: boolean
   dedupeKey: string | null
 }
+export type ShoppingItem = { id: string; name: string; quantity: string /* '' = não informada */; done: boolean }
 export type Settings = { dailyLimitCents: number; monthBudgetCents: number }
-export type State = { banks: Bank[]; categories: Category[]; transactions: Transaction[]; settings: Settings }
+export type State = { banks: Bank[]; categories: Category[]; transactions: Transaction[]; settings: Settings; shopping: ShoppingItem[] }
 export type Changes = {
-  put?: { banks?: Bank[]; categories?: Category[]; transactions?: Transaction[] }
-  delete?: { banks?: string[]; categories?: string[]; transactions?: string[] }
+  put?: { banks?: Bank[]; categories?: Category[]; transactions?: Transaction[]; shopping?: ShoppingItem[] }
+  delete?: { banks?: string[]; categories?: string[]; transactions?: string[]; shopping?: string[] }
   settings?: Settings
 }
 

@@ -1,7 +1,7 @@
 import { transferChanges } from './transfers.ts'
 import type { Bank, Changes, State } from './types.ts'
 
-const KINDS = ['banks', 'categories', 'transactions'] as const
+const KINDS = ['banks', 'categories', 'transactions', 'shopping'] as const
 type Item = { id: string }
 
 /** Monta um Changes só com o que tem conteúdo. */

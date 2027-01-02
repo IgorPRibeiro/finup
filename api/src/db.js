@@ -32,9 +32,10 @@ const TABLES = {
     id, date: day, name: text(200), categoryId: id, bankId: id, cents, source: oneOf('Manual', 'Importado'),
     isTransfer: bool, transferSetByUser: bool, dedupeKey: (v) => v === null || text(200)(v),
   },
+  shopping: { id, name: text(100), quantity: (v) => v === '' || text(20)(v), done: bool },
 }
 const SETTINGS = { dailyLimitCents: limit, monthBudgetCents: limit }
-const BOOLEANS = ['main', 'isTransfer', 'transferSetByUser']
+const BOOLEANS = ['main', 'isTransfer', 'transferSetByUser', 'done']
 
 const DEFAULT_CATEGORIES = [
   ['alim', 'Alimentação', 'cart', '#FF9F0A', 'gasto'], ['transp', 'Transporte', 'car', '#64D2FF', 'gasto'],
@@ -62,6 +63,16 @@ const SCHEMA = `
   CREATE TABLE sessions (tokenHash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL);
 `
 
+// The index is the user_version a migration starts from. Never edit one that has shipped.
+const MIGRATIONS = [
+  (db) => {
+    db.exec(SCHEMA)
+    const insert = db.prepare('INSERT INTO categories VALUES (?, ?, ?, ?, ?)')
+    for (const category of DEFAULT_CATEGORIES) insert.run(...category)
+  },
+  (db) => db.exec('CREATE TABLE shopping (id TEXT PRIMARY KEY, name TEXT NOT NULL, quantity TEXT NOT NULL, done INTEGER NOT NULL)'),
+]
+
 export function transaction(db, work) {
   db.exec('BEGIN IMMEDIATE')
   try {
@@ -88,11 +99,11 @@ export function openDatabase(path) {
   // busy_timeout: create-user.js writes to the same file while the server runs.
   db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000')
   transaction(db, () => {
-    if (db.prepare('PRAGMA user_version').get().user_version !== 0) return
-    db.exec(SCHEMA)
-    const insert = db.prepare('INSERT INTO categories VALUES (?, ?, ?, ?, ?)')
-    for (const category of DEFAULT_CATEGORIES) insert.run(...category)
-    db.exec('PRAGMA user_version = 1')
+    const { user_version: version } = db.prepare('PRAGMA user_version').get()
+    // A newer database (code rolled back) is left as it is.
+    if (version >= MIGRATIONS.length) return
+    for (const migrate of MIGRATIONS.slice(version)) migrate(db)
+    db.exec(`PRAGMA user_version = ${MIGRATIONS.length}`)
   })
   return db
 }
@@ -108,6 +119,7 @@ export function readState(db) {
     banks: rows('banks'),
     categories: rows('categories'),
     transactions: rows('transactions'),
+    shopping: rows('shopping'),
     settings: { ...db.prepare(`SELECT ${Object.keys(SETTINGS).join(', ')} FROM settings`).get() },
   }
 }

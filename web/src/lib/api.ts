@@ -51,7 +51,11 @@ export const api = {
   session: () => request<{ email: string }>('GET', '/v1/session'),
   signIn: (email: string, password: string) => request<void>('POST', '/v1/session', { email, password }),
   signOut: () => request<void>('DELETE', '/v1/session'),
-  load: () => request<State>('GET', '/v1/state'),
+  // A API antiga não manda `shopping`, e o site pode ir ao ar antes dela.
+  load: async (): Promise<State> => {
+    const state = await request<State>('GET', '/v1/state')
+    return { ...state, shopping: state.shopping ?? [] }
+  },
   send: (changes: Changes) => request<{ skipped: string[] }>('POST', '/v1/changes', changes),
 }
 export type Api = typeof api
