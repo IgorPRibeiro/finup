@@ -75,27 +75,59 @@ enum StatementLimits {
 
 /// Bytes → text for statement files.
 ///
-/// Order matters for dedupe: valid UTF-8 is decoded exactly as before, so
-/// descriptions (and therefore content-hash keys) of files already imported
-/// do not change. Only non-UTF-8 files switch from ISO-8859-1 to CP1252,
-/// which differs just in bytes 0x80–0x9F (see `DedupeKey.legacyLatin1Description`).
-enum StatementText {
-    static func decode(_ data: Data, declaredCharset: String? = nil) throws -> String {
+/// Foundation rejects five unassigned bytes in Windows-1252. The web
+/// decoder keeps those controls and still maps the other bytes in the file.
+struct StatementText {
+    let text: String
+    private var wasLatin1 = false
+    // Bytes 0x80–0x9F, in order. All other bytes agree with ISO-8859-1.
+    private static let cp1252 = Array("€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8D}Ž\u{8F}\u{90}‘’“”•–—˜™š›œ\u{9D}žŸ".unicodeScalars)
+
+    static func decode(_ data: Data, declaredCharset: String? = nil) throws -> StatementText {
         guard !data.isEmpty else { throw StatementImportError.emptyFile }
         if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
             guard let text = String(data: data, encoding: .utf16) else { throw StatementImportError.unreadableEncoding }
             guard !text.contains("\0") else { throw StatementImportError.binaryFile }
-            return text.replacingOccurrences(of: "\u{FEFF}", with: "")
+            return Self(text: text.replacingOccurrences(of: "\u{FEFF}", with: ""))
         }
         let bytes = data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data[...]
         guard !bytes.contains(0) else { throw StatementImportError.binaryFile }
-        if let text = String(data: bytes, encoding: .utf8) { return text }
+        if let text = String(data: bytes, encoding: .utf8) { return Self(text: text) }
         let latin1 = declaredCharset.map { $0.uppercased().contains("8859-1") } ?? false
-        guard let text = (latin1 ? nil : String(data: bytes, encoding: .windowsCP1252))
-            ?? String(data: bytes, encoding: .isoLatin1) else {
-            throw StatementImportError.unreadableEncoding
+        if let text = String(data: bytes, encoding: latin1 ? .isoLatin1 : .windowsCP1252) {
+            return Self(text: text)
         }
-        return text
+        var text = ""
+        text.reserveCapacity(bytes.count)
+        for byte in bytes {
+            text.unicodeScalars.append((0x80...0x9F).contains(byte) ? cp1252[Int(byte) - 0x80] : Unicode.Scalar(byte))
+        }
+        return Self(text: text, wasLatin1: true)
+    }
+
+    /// On a fallback file the old parser read every field as Latin-1,
+    /// including identifiers and rows without an unassigned byte.
+    func previousText(_ value: String) -> String {
+        guard wasLatin1 else { return value }
+        var result = ""
+        for scalar in value.unicodeScalars {
+            if let index = Self.cp1252.firstIndex(of: scalar) {
+                result.unicodeScalars.append(Unicode.Scalar(UInt8(0x80 + index)))
+            } else {
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
+    /// ECMAScript String.trim includes the BOM but excludes NEL and U+200B.
+    static func trimmed(_ text: String) -> String {
+        func keep(_ scalar: Unicode.Scalar) -> Bool {
+            scalar == "\u{85}" || (!scalar.properties.isWhitespace && scalar != "\u{FEFF}")
+        }
+        let scalars = text.unicodeScalars
+        guard let start = scalars.firstIndex(where: keep), let end = scalars.lastIndex(where: keep) else { return "" }
+        return String(scalars[start...end])
     }
 }
 

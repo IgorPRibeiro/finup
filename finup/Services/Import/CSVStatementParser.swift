@@ -20,16 +20,18 @@ struct CSVStatementParser: StatementParser {
     private static let idColumnAliases = ["id", "identificador", "fitid"]
 
     func parse(data: Data) throws -> ParsedStatement {
-        let text = try StatementText.decode(data).replacingOccurrences(of: "\u{FEFF}", with: "")
-        let headerLine = text.split(whereSeparator: { $0.isNewline }).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        let delimiter: Character = headerLine?.contains(";") == true ? ";" : ","
+        let decoded = try StatementText.decode(data)
+        let text = decoded.text.replacingOccurrences(of: "\u{FEFF}", with: "")
+        let headerLine = text.unicodeScalars.split { $0 == "\r" || $0 == "\n" }
+            .first { !StatementText.trimmed(String($0)).isEmpty }
+        let delimiter: Unicode.Scalar = headerLine?.contains(";") == true ? ";" : ","
         let rows = try Self.rows(in: text, delimiter: delimiter)
         guard let headerRow = rows.first else {
             throw StatementImportError.emptyFile
         }
 
         let header = headerRow.fields.map {
-            $0.trimmingCharacters(in: .whitespaces).folding(options: .diacriticInsensitive, locale: Locale(identifier: "pt_BR")).lowercased()
+            StatementText.trimmed($0).folding(options: .diacriticInsensitive, locale: Locale(identifier: "pt_BR")).lowercased()
         }
         guard let dateIndex = Self.index(of: Self.dateColumnAliases, in: header),
               let descriptionIndex = Self.index(of: Self.descriptionColumnAliases, in: header),
@@ -44,7 +46,7 @@ struct CSVStatementParser: StatementParser {
 
         var transactions: [ParsedTransaction] = []
         for row in rows.dropFirst() {
-            let columns = row.fields.map { $0.trimmingCharacters(in: .whitespaces) }
+            let columns = row.fields.map(StatementText.trimmed)
             guard columns.count > maxIndex else {
                 throw StatementImportError.invalidRow(line: row.line, field: .columnCount)
             }
@@ -58,17 +60,12 @@ struct CSVStatementParser: StatementParser {
                 throw StatementImportError.invalidRow(line: row.line, field: .amount)
             }
 
-            let description = columns[descriptionIndex]
-            let externalIdentifier = idIndex.map { columns[$0] }.flatMap { $0.isEmpty ? nil : $0 }
-            transactions.append(
-                ParsedTransaction(
-                    date: date,
-                    amount: amount,
-                    description: description.isEmpty ? "Lançamento sem descrição" : description,
-                    externalIdentifier: externalIdentifier,
-                    rawLine: row.raw
-                )
-            )
+            func previousValue(_ index: Int) -> String {
+                decoded.previousText(row.fields[index]).trimmingCharacters(in: .whitespaces)
+            }
+            let current = ParsedTransaction.Fields(columns[descriptionIndex], idIndex.map { columns[$0] })
+            let previous = ParsedTransaction.Fields(previousValue(descriptionIndex), idIndex.map(previousValue))
+            transactions.append(ParsedTransaction(date: date, amount: amount, current: current, previous: previous, rawLine: row.raw))
         }
         return ParsedStatement(transactions: transactions, account: nil)
     }
@@ -86,7 +83,8 @@ struct CSVStatementParser: StatementParser {
     /// Splits the whole text in one pass so a quoted field may contain the
     /// delimiter and line breaks. Blank lines are skipped; `line` is the
     /// 1-based line where the row starts.
-    static func rows(in text: String, delimiter: Character) throws -> [Row] {
+    static func rows(in text: String, delimiter: Unicode.Scalar) throws -> [Row] {
+        let scalars = text.unicodeScalars
         var rows: [Row] = []
         var fields: [String] = []
         var field = ""
@@ -97,7 +95,7 @@ struct CSVStatementParser: StatementParser {
 
         func endRow(at end: String.Index) {
             fields.append(field)
-            let raw = text[rowStart..<end].trimmingCharacters(in: .whitespaces)
+            let raw = StatementText.trimmed(String(scalars[rowStart..<end]))
             if !raw.isEmpty { rows.append(Row(line: rowLine, fields: fields, raw: raw)) }
             fields = []
             field = ""
@@ -105,32 +103,33 @@ struct CSVStatementParser: StatementParser {
 
         var index = text.startIndex
         while index < text.endIndex {
-            let char = text[index]
-            let next = text.index(after: index)
+            let char = scalars[index]
+            let next = scalars.index(after: index)
+            let newline = char == "\n" || (char == "\r" && (next == scalars.endIndex || scalars[next] != "\n"))
             if insideQuotes {
                 if char == "\"" {
-                    if next < text.endIndex && text[next] == "\"" {
+                    if next < text.endIndex && scalars[next] == "\"" {
                         field.append("\"")
-                        index = text.index(after: next)
+                        index = scalars.index(after: next)
                         continue
                     }
                     insideQuotes = false
                 } else {
-                    if char.isNewline { line += 1 }
-                    field.append(char)
+                    if newline { line += 1 }
+                    field.unicodeScalars.append(char)
                 }
             } else if char == "\"" {
                 insideQuotes = true
             } else if char == delimiter {
                 fields.append(field)
                 field = ""
-            } else if char.isNewline {
+            } else if newline {
                 endRow(at: index)
                 line += 1
                 rowLine = line
                 rowStart = next
-            } else {
-                field.append(char)
+            } else if char != "\r" {
+                field.unicodeScalars.append(char)
             }
             index = next
         }

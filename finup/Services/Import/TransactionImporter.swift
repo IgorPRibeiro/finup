@@ -316,10 +316,16 @@ final class TransactionImporter: @unchecked Sendable {
                            description: description, externalIdentifier: transaction.externalIdentifier)
         }
         let key = DedupeKey.occurrence(make(transaction.description, transaction.date), occurrence)
-        let legacy = [
+        var legacy = [
             DedupeKey.legacyLatin1Description(transaction.description).map { DedupeKey.occurrence(make($0, transaction.date), occurrence) },
             DedupeKey.legacyTwoDigitYearDate(transaction.date).map { DedupeKey.occurrence(make(transaction.description, $0), occurrence) },
         ]
+        if let previous = transaction.previousFields {
+            let oldKey = DedupeKey.make(bankName: bankName, accountLabel: accountLabel, date: transaction.date,
+                                        amount: transaction.amount, description: previous.description,
+                                        externalIdentifier: previous.externalIdentifier)
+            legacy.append(DedupeKey.occurrence(oldKey, occurrence))
+        }
         return Keys(key: key, legacy: legacy.compactMap { $0 }.filter { $0 != key })
     }
 

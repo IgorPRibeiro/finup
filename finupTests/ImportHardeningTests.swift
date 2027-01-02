@@ -176,6 +176,72 @@ final class ImportHardeningTests: XCTestCase {
         XCTAssertNil(DedupeKey.legacyLatin1Description(old))
     }
 
+    // Expected fields from parseStatement in web/src/lib/import on the same synthetic bytes (#76).
+    func testCP1252KeepsItsPunctuationAlongsideUnassignedBytes() throws {
+        let bytes = Data([0x81, 0x8D, 0x8F, 0x90, 0x9D, 0x96, 0x80])
+        let data = Data("Date;Description;Amount\n05/02/2026;A".utf8) + bytes + Data("B;-1".utf8)
+        let row = try XCTUnwrap(CSVStatementParser().parse(data: data).transactions.first)
+        XCTAssertEqual(row.description, "A\u{81}\u{8D}\u{8F}\u{90}\u{9D}–€B")
+    }
+
+    func testCSVUsesWebSeparatorsAndTrimming() throws {
+        let header = "Date;Description;Amount;Id\r\n"
+        let text = header + [
+            "05/02/2026;A\u{2028}B\u{B}C\u{85}D;-1;",
+            "05/02/2026;\"\r\nPadaria\n\";\"\r-1\n\";\"\n42\r\n\"",
+            "05/02/2026;\u{200B}Loja\u{200B};-1;",
+            "05/02/2026;\u{301}Cafe;-1;",
+            "05/02/2026;\"\rA\r\nB\n\";-1;",
+        ].joined(separator: "\r\n")
+        let rows = try CSVStatementParser().parse(data: Data(text.utf8)).transactions
+        XCTAssertEqual(rows.map(\.description), ["A\u{2028}B\u{B}C\u{85}D", "Padaria", "\u{200B}Loja\u{200B}", "\u{301}Cafe", "A\r\nB"])
+        XCTAssertEqual(rows.map(\.externalIdentifier), [nil, "42", nil, nil, nil])
+        XCTAssertEqual(rows.map(\.amount), Array(repeating: -1, count: 5))
+        assertImportError(.invalidRow(line: 16, field: .amount)) {
+            _ = try CSVStatementParser().parse(data: Data((text + "\r\n05/02/2026;Bad;xyz;").utf8))
+        }
+    }
+
+    func testOFXTagCanBeFollowedByACombiningMark() throws {
+        let body = "<STMTTRN><DTPOSTED>20260205<TRNAMT>-1<NAME>\u{301}Cafe<MEMO>\u{301}Teste<FITID>\u{301}A"
+        let row = try XCTUnwrap(OFXStatementParser().parse(data: ofx(body)).transactions.first)
+        XCTAssertEqual(row.description, "\u{301}Cafe - \u{301}Teste")
+        XCTAssertEqual(row.externalIdentifier, "\u{301}A")
+        let blank = body.replacingOccurrences(of: "<FITID>\u{301}A", with: "<FITID>\t")
+        XCTAssertNil(try OFXStatementParser().parse(data: ofx(blank)).transactions.first?.externalIdentifier)
+    }
+
+    func testPreviouslyImportedTextStillMatchesWithoutRewritingTheKey() async throws {
+        struct Previous: StatementParser {
+            let row: ParsedTransaction
+            func parse(data: Data) throws -> ParsedStatement { ParsedStatement(transactions: [row], account: nil) }
+        }
+        let date = try DateInterval.month(year: 2026, month: 2).start.addingTimeInterval(4 * 86_400)
+        let header = Data("Date;Description;Amount;Id\n05/02/2026;".utf8)
+        let samples: [(StatementParser, Data, String, String?)] = [
+            (CSVStatementParser(), header + Data([0x81]) + Data(";-1;id".utf8) + Data([0x96]), "\u{81}", "id\u{96}"),
+            (CSVStatementParser(), header + Data([0x81, 0x96]) + Data(";-1;".utf8), "\u{81}\u{96}", nil),
+            (CSVStatementParser(), header + Data("Loja;-1;\"\n42\r\n\"".utf8), "Loja", "\n42\r\n"),
+            (CSVStatementParser(), header + Data("\u{200B};-1;".utf8), "Lançamento sem descrição", nil),
+            (OFXStatementParser(), ofx("<STMTTRN><DTPOSTED>20260205<TRNAMT>-1<NAME>\u{301}Cafe<MEMO>Loja"), "Loja", nil),
+        ]
+        var stored = Set<String>()
+        for (index, sample) in samples.enumerated() {
+            let (parser, data, description, id) = sample
+            let bank = "B\(index)"
+            let row = ParsedTransaction(date: date, amount: -1, description: description, externalIdentifier: id, rawLine: "")
+            let previous = try await importer.preview(data: Data(), parser: Previous(row: row), bankName: bank, accountLabel: nil)
+            try await importer.commit(previous)
+            stored.insert(DedupeKey.make(bankName: bank, accountLabel: nil, date: date, amount: -1, description: description, externalIdentifier: id))
+            let again = try await importer.preview(data: data, parser: parser, bankName: bank, accountLabel: nil)
+            XCTAssertEqual(again.duplicatesSkipped.count, 1, bank)
+            let inserted = try await importer.commit(again)
+            XCTAssertEqual(inserted, 0, bank)
+        }
+        let request = NSFetchRequest<ImportedTransaction>(entityName: "ImportedTransaction")
+        XCTAssertEqual(Set(try persistence.container.viewContext.fetch(request).compactMap(\.dedupeKey)), stored)
+    }
+
     func testRowImportedWithOldLatin1DecodingIsStillADuplicate() async throws {
         // What the pre-CP1252 parser produced for `cp1252Body`, stored under its old key.
         let oldDescription = String(data: Data("Caf".utf8) + Data([0xE9, 0x20, 0x96, 0x20]) + Data("P".utf8) + Data([0xE3]) + Data("o".utf8), encoding: .isoLatin1)!
