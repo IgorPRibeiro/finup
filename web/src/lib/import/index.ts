@@ -20,6 +20,13 @@ export function parseStatement(data: Uint8Array, fileName: string, today: string
   return parse(data, today)
 }
 
+/** Como `parseStatement`, e também PDF (carregado só quando preciso). */
+export async function readStatement(data: Uint8Array, fileName: string, today: string): Promise<ParsedStatement> {
+  if (!fileName.toLowerCase().endsWith('.pdf')) return parseStatement(data, fileName, today)
+  if (data.length > MAX_FILE_BYTES) throw new ImportError('fileTooLarge')
+  return (await import('./pdf.ts')).parsePDF(data, today)
+}
+
 async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -87,7 +94,7 @@ export function importChanges(state: State, rows: Transaction[]): Changes {
 }
 
 const MESSAGES = {
-  unsupportedFormat: 'Use um arquivo .ofx, .qfx ou .csv.',
+  unsupportedFormat: 'Use um arquivo .ofx, .qfx, .csv ou .pdf.',
   fileTooLarge: 'O arquivo passa de 10 MB. Exporte um período menor.',
   tooManyTransactions: 'O arquivo tem lançamentos demais para uma importação. Exporte um período menor.',
   emptyFile: 'O arquivo está vazio ou não tem lançamentos.',
@@ -102,6 +109,8 @@ const MESSAGES = {
   dateOutOfRange: 'data fora do intervalo aceito (2000 até daqui a um ano)',
   unsupportedCurrency: 'Moeda não suportada. Importe um extrato em BRL.',
   multipleAccounts: 'O arquivo tem mais de uma conta. Exporte uma de cada vez.',
+  protectedPDF: 'O PDF tem senha. Salve uma cópia sem senha e tente de novo.',
+  unsupportedPDF: 'Ainda não sei ler este PDF. Por enquanto, só a fatura do cartão Itaú; para os outros, use OFX ou CSV.',
 }
 
 export function importErrorMessage(error: ImportError): string {

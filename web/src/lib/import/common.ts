@@ -3,7 +3,7 @@
 export type ImportErrorCode =
   | 'unsupportedFormat' | 'fileTooLarge' | 'tooManyTransactions' | 'emptyFile' | 'unreadableEncoding' | 'binaryFile'
   | 'missingColumns' | 'columnCount' | 'invalidDate' | 'invalidAmount' | 'unclosedQuotes' | 'missingTag' | 'dateOutOfRange'
-  | 'unsupportedCurrency' | 'multipleAccounts'
+  | 'unsupportedCurrency' | 'multipleAccounts' | 'protectedPDF' | 'unsupportedPDF'
 
 /** Nunca leva conteúdo do arquivo. `line`: linha no CSV, número do bloco no OFX. */
 export class ImportError extends Error {
@@ -18,7 +18,12 @@ export class ImportError extends Error {
 
 export type ParsedTransaction = { date: string; cents: number; description: string; externalId: string | null }
 export type StatementAccount = { bankId: string | null; branchId: string | null; accountId: string; isCard: boolean }
-export type ParsedStatement = { transactions: ParsedTransaction[]; account: StatementAccount | null }
+export type ParsedStatement = {
+  transactions: ParsedTransaction[]
+  account: StatementAccount | null
+  /** Só na fatura: o total impresso e a soma lida (sem pagamentos), com o sinal do app. */
+  bill?: { statedCents: number; readCents: number }
+}
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
 /** Uma importação é uma chamada da API (o iOS aceita 50.000). */
