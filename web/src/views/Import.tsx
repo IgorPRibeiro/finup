@@ -3,13 +3,13 @@ import { CategorySelect } from '../components/CategorySelect.tsx'
 import { Chip } from '../components/Chip.tsx'
 import { FirstBank } from '../components/FirstBank.tsx'
 import { Icon } from '../components/Icon.tsx'
-import { dayLabel, plural, signedMoney, todayISO } from '../lib/format.ts'
-import { importChanges, ImportError, importErrorMessage, MAX_FILE_BYTES, parseStatement, planImport, signsLookInverted } from '../lib/import/index.ts'
+import { dayLabel, money, plural, signedMoney, todayISO } from '../lib/format.ts'
+import { importChanges, ImportError, importErrorMessage, MAX_FILE_BYTES, planImport, readStatement, signsLookInverted } from '../lib/import/index.ts'
 import { cardBankIds, isRefund } from '../lib/transfers.ts'
 import type { State, Transaction } from '../lib/types.ts'
 import { store } from '../store.ts'
 
-type Statement = ReturnType<typeof parseStatement>
+type Statement = Awaited<ReturnType<typeof readStatement>>
 type Plan = Awaited<ReturnType<typeof planImport>> & { bankId: string; inverted: boolean }
 
 type Props = { data: State; onImported: (month: string, bankId: string) => void }
@@ -38,6 +38,8 @@ function Importer({ data, onImported }: Props) {
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
   const [inverted, setInverted] = useState(false)
+  const [reading, setReading] = useState(false)
+  const latest = useRef(0) // só o último arquivo escolhido vale
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -72,12 +74,17 @@ function Importer({ data, onImported }: Props) {
     event.target.value = '' // permite escolher o mesmo arquivo de novo
     if (!file) return
     discard()
+    const turn = ++latest.current
+    const current = () => mounted.current && turn === latest.current
+    setReading(true)
     try {
       if (file.size > MAX_FILE_BYTES) throw new ImportError('fileTooLarge')
-      setStatement(parseStatement(new Uint8Array(await file.arrayBuffer()), file.name, todayISO()))
+      const result = await readStatement(new Uint8Array(await file.arrayBuffer()), file.name, todayISO())
+      if (current()) setStatement(result)
     } catch (failure) {
-      explain(failure)
+      if (current()) explain(failure)
     }
+    if (current()) setReading(false)
   }
 
   const ready = plan && plan.bankId === bank.id ? plan : null
@@ -102,11 +109,16 @@ function Importer({ data, onImported }: Props) {
   }) ?? []
   const suspicious = statement ? signsLookInverted(statement.transactions, isCard) : false
 
+  const bill = statement?.bill
   const summary = ready
     ? `${plural(rows.length, 'lançamento novo', 'lançamentos novos')} para ${bank.name}.` +
       (ready.duplicates > 0 ? ` ${plural(ready.duplicates, 'repetido ignorado', 'repetidos ignorados')}.` : '') +
-      (ready.inverted ? ' Sinais invertidos.' : '')
+      (ready.inverted ? ' Sinais invertidos.' : '') +
+      (bill && bill.statedCents === bill.readCents ? ' A soma confere com o total da fatura.' : '')
     : ''
+
+  // O total vem com o sinal do app (fatura a pagar é negativa); na tela, como na fatura.
+  const billed = (cents: number) => money(0 - cents)
 
   // Só sai da tela depois de gravar; falhando, a revisão fica.
   async function confirm() {
@@ -136,10 +148,12 @@ function Importer({ data, onImported }: Props) {
         </div>
         <label className="drop">
           <Icon d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5" size={32} width={1.8} />
-          <span className="drop-title">Escolher arquivo OFX ou CSV</span>
-          <span className="row-sub">No CSV, use colunas de data, descrição e valor</span>
-          <input ref={input} type="file" accept=".ofx,.qfx,.csv" disabled={sending} onChange={read} />
+          <span className="drop-title">Escolher arquivo OFX, CSV ou PDF</span>
+          <span className="row-sub">No CSV, use colunas de data, descrição e valor. Em PDF, por enquanto só a fatura do cartão Itaú</span>
+          <input ref={input} type="file" accept=".ofx,.qfx,.csv,.pdf,application/pdf" disabled={sending || reading} onChange={read} />
         </label>
+        {/* Sempre na página, para o leitor de tela anunciar. */}
+        <span className={reading ? 'row-sub' : 'sr-only'} role="status">{reading ? 'Lendo o arquivo…' : ''}</span>
         {error && <p className="form-error" role="alert">{error}</p>}
       </section>
 
@@ -152,6 +166,11 @@ function Importer({ data, onImported }: Props) {
             <h2 id="t-revisao">Revise antes de importar</h2>
             <span className="row-sub">{summary}</span>
           </div>
+          {bill && bill.statedCents !== bill.readCents && (
+            <p className="warning">
+              Os lançamentos desta fatura somam {billed(bill.statedCents)}, mas só consegui ler {billed(bill.readCents)}. Confira antes de importar.
+            </p>
+          )}
           {statement?.account?.isCard && !isCard && (
             <p className="warning">O arquivo parece ser de cartão de crédito, mas {bank.name} não está cadastrado como cartão.</p>
           )}
