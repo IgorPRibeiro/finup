@@ -35,6 +35,7 @@ final class StatementImportFlow {
         let cardFileOnOtherBank: Bool
         let firstDay: Date?
         let lastDay: Date?
+        let bill: StatementBill?
         /// The last attempt to save it.
         var error: (any Error)?
     }
@@ -89,7 +90,8 @@ final class StatementImportFlow {
 
     /// Last four digits of the file's account, the only part ever shown.
     var fileAccountSuffix: String? {
-        fileAccount.map { String($0.accountID.suffix(4)) }
+        // A PDF bill may not show the card number: no digits, no suffix.
+        fileAccount.flatMap { $0.accountID.isEmpty ? nil : String($0.accountID.suffix(4)) }
     }
 
     /// Text is kept as typed (only the ends are trimmed, as before) because
@@ -164,7 +166,7 @@ final class StatementImportFlow {
     /// The account typed does not mention the file's account number.
     func accountMismatch(in preview: ImportPreview) -> String? {
         guard let suffix = preview.sourceAccount.map({ String($0.accountID.suffix(4)) }),
-              preview.accountLabel?.contains(suffix) != true else { return nil }
+              !suffix.isEmpty, preview.accountLabel?.contains(suffix) != true else { return nil }
         return suffix
     }
 
@@ -235,7 +237,8 @@ final class StatementImportFlow {
             bank: bank, rows: plan.rows, duplicates: plan.duplicates, inverted: inverted,
             signsLookInverted: TransferMatcher.signsLookInverted(transactions, isCard: isCard),
             cardFileOnOtherBank: statement.account?.isCard == true && !isCard,
-            firstDay: transactions.map(\.date).min(), lastDay: transactions.map(\.date).max()))
+            firstDay: transactions.map(\.date).min(), lastDay: transactions.map(\.date).max(),
+            bill: statement.bill))
     }
 
     /// A failure goes back to the same review: the rows keep their ids, so

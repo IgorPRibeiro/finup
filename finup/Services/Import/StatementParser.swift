@@ -31,6 +31,9 @@ enum StatementImportError: Error, Equatable {
     case storeUnavailable
     /// There is an account, but no reading of it (device locked, or never loaded).
     case accountUnavailable
+    case protectedPDF
+    /// A PDF that is not a bill we know how to read.
+    case unsupportedPDF
 }
 
 /// Account a statement belongs to, when the file says so (OFX `BANKACCTFROM`/`CCACCTFROM`).
@@ -45,6 +48,14 @@ struct StatementAccount: Equatable, Sendable {
 struct ParsedStatement: Sendable {
     let transactions: [ParsedTransaction]
     let account: StatementAccount?
+    /// Card bill with a printed total (PDF only).
+    var bill: StatementBill? = nil
+}
+
+/// Both totals carry the app's sign (purchases negative); payments are left out.
+struct StatementBill: Equatable, Sendable {
+    let stated: Decimal
+    let read: Decimal
 }
 
 /// Turns the raw bytes of a bank statement file into `ParsedTransaction`
@@ -102,6 +113,7 @@ enum StatementText {
 enum StatementFileKind {
     case ofx
     case csv
+    case pdf
 
     /// Picks a parser from a file extension (case-insensitive, leading dot optional).
     static func detect(fromFileExtension ext: String) -> StatementFileKind? {
@@ -110,6 +122,8 @@ enum StatementFileKind {
             return .ofx
         case "csv":
             return .csv
+        case "pdf":
+            return .pdf
         default:
             return nil
         }
@@ -121,6 +135,8 @@ enum StatementFileKind {
             return OFXStatementParser()
         case .csv:
             return CSVStatementParser()
+        case .pdf:
+            return PDFStatementParser()
         }
     }
 }

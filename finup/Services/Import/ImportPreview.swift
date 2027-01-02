@@ -62,6 +62,8 @@ struct ImportPreview: Sendable {
     /// The account is a credit card.
     var isCard = false
 
+    var bill: StatementBill?
+
     /// `nil` when there is nothing to compare against; `0` means the import
     /// matches the statement exactly.
     var discrepancy: Decimal? {

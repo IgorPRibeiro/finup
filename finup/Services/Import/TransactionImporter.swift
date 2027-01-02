@@ -116,7 +116,11 @@ final class TransactionImporter: @unchecked Sendable {
         try requireStore()
         let statement = try Self.parse(data, with: parser, progress: progress)
         let parsed = statement.transactions
-        guard let month = month ?? Self.inferDominantMonth(from: parsed) else {
+        // A card bill spans a billing cycle, not a calendar month: take all of it.
+        let cycle = statement.bill == nil ? nil : parsed.map(\.date).min().flatMap { first in
+            parsed.map(\.date).max().map { DateInterval(start: first, end: $0.addingTimeInterval(86_400)) }
+        }
+        guard let month = month ?? cycle ?? Self.inferDominantMonth(from: parsed) else {
             throw StatementImportError.noMonth
         }
 
@@ -173,7 +177,8 @@ final class TransactionImporter: @unchecked Sendable {
             duplicatesSkipped: duplicates,
             outOfRangeSkipped: outOfRange,
             expectedNetTotal: expectedNetTotal,
-            isCard: isCard ?? statement.account?.isCard ?? false
+            isCard: isCard ?? statement.account?.isCard ?? false,
+            bill: statement.bill
         )
     }
 

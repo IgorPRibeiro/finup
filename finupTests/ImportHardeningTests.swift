@@ -124,7 +124,7 @@ final class ImportHardeningTests: XCTestCase {
         let preview = try await importer.preview(fileURL: file, bankName: "B", accountLabel: "c")
         XCTAssertEqual(preview.transactionsToImport.count, 1)
         do {
-            _ = try await importer.preview(fileURL: folder.appendingPathComponent("x.pdf"), bankName: "B", accountLabel: nil)
+            _ = try await importer.preview(fileURL: folder.appendingPathComponent("x.xlsx"), bankName: "B", accountLabel: nil)
             XCTFail("expected unsupportedFormat")
         } catch {
             XCTAssertEqual(error as? StatementImportError, .unsupportedFormat)

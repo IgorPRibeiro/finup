@@ -16,6 +16,9 @@ struct StatementReviewView: View {
                    canSave: !preview.transactionsToImport.isEmpty,
                    save: { flow.save(preview) }) {
             summary
+            if let bill = preview.bill {
+                BillNotice(bill: bill)
+            }
             if let suffix = flow.accountMismatch(in: preview) {
                 mismatchNotice(suffix)
             }
@@ -34,7 +37,8 @@ struct StatementReviewView: View {
 
     private var summary: some View {
         ReviewSummary(
-            title: ImportFormat.month(preview.month.start),
+            // A bill is named after the month it closes in.
+            title: ImportFormat.month(preview.bill == nil ? preview.month.start : preview.month.end.addingTimeInterval(-1)),
             subtitle: [preview.bankName, preview.accountLabel].compactMap { $0 }.joined(separator: " · "),
             changeLabel: "Alterar banco e conta", change: flow.editAccount,
             counters: [("Novos", preview.transactionsToImport.count), ("Duplicados", preview.duplicatesSkipped.count),
@@ -70,6 +74,9 @@ struct AccountReviewView: View {
                 changeLabel: "Alterar banco", change: flow.editAccount,
                 counters: [("Novos", review.rows.count), ("Duplicados", review.duplicates)],
                 credits: amounts.filter { $0 > 0 }.reduce(0, +), debits: amounts.filter { $0 < 0 }.reduce(0, +))
+            if let bill = review.bill {
+                BillNotice(bill: bill)
+            }
             if review.cardFileOnOtherBank {
                 ReviewNotice(symbol: "exclamationmark.triangle.fill", tint: .orange) {
                     Text("O arquivo parece ser de cartão de crédito, mas \(review.bank.name) não está cadastrado como cartão.")
@@ -233,6 +240,23 @@ private struct ReviewNotice<Content: View>: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+    }
+}
+
+/// Checks the rows read from a PDF bill against its printed total.
+private struct BillNotice: View {
+    let bill: StatementBill
+
+    var body: some View {
+        if bill.stated == bill.read {
+            Text("A soma confere com o total da fatura.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else {
+            ReviewNotice(symbol: "exclamationmark.triangle.fill", tint: .orange) {
+                Text("Os lançamentos desta fatura somam \(ImportFormat.money(-bill.stated)), mas só consegui ler \(ImportFormat.money(-bill.read)). Confira antes de importar.")
+            }
+        }
     }
 }
 
