@@ -21,7 +21,8 @@ extension AccountState {
             categories: Self.merge(categories, put: changes.put.categories, delete: changes.delete.categories),
             transactions: Self.merge(transactions, put: changes.put.transactions.filter { !skipped.contains($0.id) },
                                      delete: changes.delete.transactions),
-            settings: changes.settings ?? settings)
+            settings: changes.settings ?? settings,
+            shopping: Self.merge(shopping, put: changes.put.shopping, delete: changes.delete.shopping))
     }
 
     private static func merge<Item: Identifiable>(_ list: [Item], put: [Item], delete: [String]) -> [Item] where Item.ID == String {

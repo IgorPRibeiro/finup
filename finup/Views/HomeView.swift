@@ -59,6 +59,7 @@ struct HomeView: View {
         BalanceCard(balance: SpendingSummary.monthBalance(store.points, containing: store.reference))
         if let state = store.account?.state, store.usesAccount {
             accountLimitCard(FinanceStore.money(state.settings.dailyLimitCents))
+            shoppingCard(missing: state.shopping.count { !$0.done })
             balancesCard
         } else {
             limitCard
@@ -94,6 +95,19 @@ struct HomeView: View {
                 Text("Defina um valor para acompanhar o gasto do dia.")
                     .font(.subheadline).foregroundStyle(Theme.secondary)
             }
+        }
+        .card()
+    }
+
+    private func shoppingCard(missing: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Lista de compras").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                LinkButton("Abrir") { open(.shopping) }
+            }
+            Text(missing == 0 ? "Nada na lista" : missing == 1 ? "Falta 1 item" : "Faltam \(missing) itens")
+                .font(.subheadline).foregroundStyle(Theme.secondary)
         }
         .card()
     }

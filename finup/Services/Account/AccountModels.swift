@@ -67,6 +67,14 @@ struct AccountTransaction: Codable, Equatable, Sendable {
     }
 }
 
+struct AccountShoppingItem: Codable, Equatable, Sendable, Identifiable {
+    let id: String
+    var name: String
+    /// "" = not given.
+    var quantity: String
+    var done: Bool
+}
+
 struct AccountSettings: Codable, Equatable, Sendable {
     /// 0 = not set.
     var dailyLimitCents: Int
@@ -78,6 +86,20 @@ struct AccountState: Codable, Equatable, Sendable {
     var categories: [AccountCategory]
     var transactions: [AccountTransaction]
     var settings: AccountSettings
+    var shopping: [AccountShoppingItem] = []
+}
+
+extension AccountState {
+    /// `shopping` is missing from an older API and from a cache saved before it.
+    /// In an extension so the memberwise init stays.
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        banks = try values.decode([AccountBank].self, forKey: .banks)
+        categories = try values.decode([AccountCategory].self, forKey: .categories)
+        transactions = try values.decode([AccountTransaction].self, forKey: .transactions)
+        settings = try values.decode(AccountSettings.self, forKey: .settings)
+        shopping = try values.decodeIfPresent([AccountShoppingItem].self, forKey: .shopping) ?? []
+    }
 }
 
 /// One `POST /v1/changes`; empty groups are left out of the body.
@@ -86,6 +108,7 @@ struct AccountChanges: Encodable, Equatable, Sendable {
         var banks: [AccountBank] = []
         var categories: [AccountCategory] = []
         var transactions: [AccountTransaction] = []
+        var shopping: [AccountShoppingItem] = []
     }
 
     /// Ids to remove.
@@ -93,6 +116,7 @@ struct AccountChanges: Encodable, Equatable, Sendable {
         var banks: [String] = []
         var categories: [String] = []
         var transactions: [String] = []
+        var shopping: [String] = []
     }
 
     var put = Put()
@@ -115,16 +139,18 @@ struct AccountChanges: Encodable, Equatable, Sendable {
             if !put.banks.isEmpty { try group.encode(put.banks, forKey: .banks) }
             if !put.categories.isEmpty { try group.encode(put.categories, forKey: .categories) }
             if !put.transactions.isEmpty { try group.encode(put.transactions, forKey: .transactions) }
+            if !put.shopping.isEmpty { try group.encode(put.shopping, forKey: .shopping) }
         }
         if delete != Delete() {
             var group = values.nestedContainer(keyedBy: Kind.self, forKey: .delete)
             if !delete.banks.isEmpty { try group.encode(delete.banks, forKey: .banks) }
             if !delete.categories.isEmpty { try group.encode(delete.categories, forKey: .categories) }
             if !delete.transactions.isEmpty { try group.encode(delete.transactions, forKey: .transactions) }
+            if !delete.shopping.isEmpty { try group.encode(delete.shopping, forKey: .shopping) }
         }
         try values.encodeIfPresent(settings, forKey: .settings)
     }
 
     private enum CodingKeys: String, CodingKey { case put, delete, settings }
-    private enum Kind: String, CodingKey { case banks, categories, transactions }
+    private enum Kind: String, CodingKey { case banks, categories, transactions, shopping }
 }
