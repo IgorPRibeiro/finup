@@ -161,7 +161,8 @@ private struct ImportErrorView: View {
         case .storeUnavailable: "Dados bloqueados"
         case .accountUnavailable: "Conta indisponível"
         case .fileTooLarge, .tooManyTransactions: "Arquivo grande demais"
-        case .unsupportedFormat, .emptyFile, .unreadableEncoding, .binaryFile: "Arquivo não reconhecido"
+        case .unsupportedFormat, .emptyFile, .unreadableEncoding, .binaryFile, .unsupportedPDF: "Arquivo não reconhecido"
+        case .protectedPDF: "PDF com senha"
         case .dateOutOfRange: "Data fora do intervalo"
         case .missingColumns, .invalidRow, .unsupportedCurrency, .multipleAccounts, .noMonth: "Não foi possível ler o extrato"
         case nil: "Algo deu errado"
@@ -172,7 +173,8 @@ private struct ImportErrorView: View {
         switch error {
         case .storeUnavailable, .accountUnavailable: "lock"
         case .dateOutOfRange: "calendar.badge.exclamationmark"
-        case .fileTooLarge, .tooManyTransactions, .unsupportedFormat, .emptyFile, .unreadableEncoding, .binaryFile: "doc"
+        case .fileTooLarge, .tooManyTransactions, .unsupportedFormat, .emptyFile, .unreadableEncoding, .binaryFile, .unsupportedPDF: "doc"
+        case .protectedPDF: "lock.doc"
         default: "exclamationmark.triangle"
         }
     }

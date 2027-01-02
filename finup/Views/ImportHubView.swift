@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// Importar: starts the OFX/CSV flow and shows what earlier imports saved.
+/// Importar: starts the OFX/CSV/PDF flow and shows what earlier imports saved.
 /// File name and skipped duplicates are not stored, so they are not shown.
 struct ImportHubView: View {
     let store: FinanceStore
@@ -76,8 +76,12 @@ struct ImportHubView: View {
             HStack(spacing: 8) {
                 chip("OFX")
                 chip("CSV")
-                chip("PDF em breve", enabled: false)
+                chip("PDF")
             }
+            Text("Em PDF, por enquanto, só a fatura do cartão Itaú.")
+                .font(.footnote)
+                .foregroundStyle(Theme.secondary)
+                .multilineTextAlignment(.center)
             Button("Selecionar arquivo", action: onImport)
                 .buttonStyle(PrimaryButtonStyle())
         }
@@ -86,10 +90,10 @@ struct ImportHubView: View {
         .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Color(hex: 0x48484A), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
     }
 
-    private func chip(_ text: String, enabled: Bool = true) -> some View {
+    private func chip(_ text: String) -> some View {
         Text(text)
             .font(.caption.weight(.bold))
-            .foregroundStyle(enabled ? Theme.tertiary : Theme.secondary)
+            .foregroundStyle(Theme.tertiary)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(Theme.card, in: .rect(cornerRadius: 8))

@@ -10,7 +10,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import CoreData
 
-/// Drives the "import a statement" flow from the UI: picks an OFX/CSV file,
+/// Drives the "import a statement" flow from the UI: picks an OFX/CSV/PDF file,
 /// then hosts `StatementImportView` (bank/account, review, errors, progress).
 @MainActor
 final class StatementImportCoordinator: NSObject {
@@ -66,7 +66,7 @@ final class StatementImportCoordinator: NSObject {
     private func presentDocumentPicker() {
         let ofxType = UTType(filenameExtension: "ofx") ?? .data
         let qfxType = UTType(filenameExtension: "qfx") ?? .data
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [ofxType, qfxType, .commaSeparatedText], asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [ofxType, qfxType, .commaSeparatedText, .pdf], asCopy: true)
         picker.delegate = self
         presenter?.present(picker, animated: true)
     }
@@ -120,7 +120,7 @@ final class StatementImportCoordinator: NSObject {
         }
         switch error {
         case .unsupportedFormat:
-            return "Use um arquivo .ofx, .qfx ou .csv."
+            return "Use um arquivo .ofx, .qfx, .csv ou .pdf."
         case .fileTooLarge(let maxBytes):
             return "O arquivo passa de \(maxBytes / 1_048_576) MB. Exporte um período menor."
         case .tooManyTransactions(let max):
@@ -155,6 +155,10 @@ final class StatementImportCoordinator: NSObject {
             return "Os dados do app ainda não estão disponíveis. Desbloqueie o aparelho e tente de novo."
         case .accountUnavailable:
             return AccountStatusView.unreadable
+        case .protectedPDF:
+            return "O PDF tem senha. Salve uma cópia sem senha e tente de novo."
+        case .unsupportedPDF:
+            return "Ainda não sei ler este PDF. Por enquanto, só a fatura do cartão Itaú; para os outros, use OFX ou CSV."
         }
     }
 }
