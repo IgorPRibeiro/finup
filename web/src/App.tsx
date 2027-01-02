@@ -13,6 +13,7 @@ import { Ledger, type LedgerFilters } from './views/Ledger.tsx'
 import { Limit } from './views/Limit.tsx'
 import { Login } from './views/Login.tsx'
 import { Manage } from './views/Manage.tsx'
+import { Shopping } from './views/Shopping.tsx'
 
 // Mostruário dos componentes em #dev, só em desenvolvimento: não entra no build.
 const DevGallery = import.meta.env.DEV ? lazy(() => import('./views/DevGallery.tsx')) : null
@@ -103,6 +104,7 @@ function Shell({ focusTitle }: { focusTitle: boolean }) {
           {route === 'inicio' && <Home data={data} onLedger={(patch) => openLedger(todayISO().slice(0, 7), patch)} />}
           {route === 'extrato' && <Ledger data={data} filters={filters} onChange={(patch) => setFilters({ ...filters, ...patch })} />}
           {route === 'importar' && <Import data={data} onImported={(month, bankId) => openLedger(month, { bankId })} />}
+          {route === 'compras' && <Shopping data={data} />}
           {route === 'bancos' && <Manage data={data} />}
           {route === 'limite' && <Limit data={data} />}
           {DevGallery && hash === '#dev' && (

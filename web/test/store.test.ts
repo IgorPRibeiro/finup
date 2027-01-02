@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ApiError, type Api } from '../src/lib/api.ts'
+import { api, ApiError, type Api } from '../src/lib/api.ts'
 import { createStore } from '../src/lib/store.ts'
 import { state, tx } from './fixtures.ts'
 
@@ -68,4 +68,10 @@ test('commit informa se gravou', async () => {
   api.load = async () => { throw new TypeError('offline') }
   assert.equal(await store.commit({ put: { transactions: [tx('t4')] } }), false)
   assert.deepEqual(ids(store), ['t1', 't2', 't3'])
+})
+
+test('estado da API antiga, sem `shopping`, vira lista vazia', async (t) => {
+  const { shopping: _, ...old } = state()
+  t.mock.method(globalThis, 'fetch', async () => Response.json(old))
+  assert.deepEqual((await api.load()).shopping, [])
 })

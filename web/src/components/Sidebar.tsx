@@ -49,6 +49,10 @@ export function Sidebar({ route, data, onNew }: Props) {
           <Icon d={ROUTES.find((item) => item.id === 'importar')!.icon} />
           Importar extrato
         </a>
+        <a href="#compras" onClick={() => { closeAddMenu(); store.closeToast() }}>
+          <Icon d={ROUTES.find((item) => item.id === 'compras')!.icon} />
+          Lista de compras
+        </a>
       </div>
       <div className="side-banks">
         <span className="side-label">Saldo nos bancos</span>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { apply, bankBalance, bankChanges, invert, withoutSkipped } from '../src/lib/changes.ts'
 import { money } from '../src/lib/format.ts'
+import type { State } from '../src/lib/types.ts'
 import { bank, state, tx } from './fixtures.ts'
 
 const sorted = (s: ReturnType<typeof state>) => ({
@@ -48,4 +49,21 @@ test('virar ou deixar de ser cartão remarca a fatura na mesma gravação', () =
 test('remarcar mais de 5.000 lançamentos de uma vez é recusado', () => {
   const many = Array.from({ length: 5_001 }, (_, i) => tx(`p${i}`, { name: 'Pagamento recebido', cents: 5_000, source: 'Importado' }))
   assert.equal(bankChanges({ ...state(), transactions: many }, { ...bank('b1'), type: 'Cartão de crédito' }), null)
+})
+
+test('inverter desfaz criar, editar, marcar, excluir e limpar itens de compras', () => {
+  const item = (id: string, done = false) => ({ id, name: `Item ${id}`, quantity: '', done })
+  const before = { ...state(), shopping: [item('a'), item('b', true), item('c', true)] }
+  const byId = (s: State) => s.shopping.toSorted((a, b) => a.id.localeCompare(b.id))
+  for (const changes of [
+    { put: { shopping: [item('d')] } },
+    { put: { shopping: [{ ...item('a'), name: 'Leite', quantity: '2' }] } },
+    { put: { shopping: [item('a', true)] } },
+    { delete: { shopping: ['a'] } },
+    { delete: { shopping: ['b', 'c'] } },
+  ]) {
+    const after = apply(before, changes)
+    assert.notDeepEqual(byId(after), byId(before))
+    assert.deepEqual(byId(apply(after, invert(before, changes))), byId(before))
+  }
 })
