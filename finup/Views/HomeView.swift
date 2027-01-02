@@ -393,7 +393,7 @@ struct MovementRow: View {
             icon(isIncome)
                 .font(.body.weight(.semibold))
                 .frame(width: 40, height: 40)
-                .background(tint.map { $0.opacity(0.16) } ?? (isIncome ? Theme.green.opacity(0.16) : Theme.raised), in: .rect(cornerRadius: 12))
+                .background(tint?.opacity(0.16) ?? Theme.raised, in: .rect(cornerRadius: 12))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(movement.title)
@@ -404,6 +404,7 @@ struct MovementRow: View {
                     if let badge {
                         Text(badge)
                             .font(.caption2.weight(.semibold))
+                            .fixedSize(horizontal: !stacked, vertical: false)
                             .foregroundStyle(Color(hex: 0x64B5FF))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -425,7 +426,13 @@ struct MovementRow: View {
         .accessibilityLabel("\(movement.title), \(isIncome ? "entrada" : "saída") de \(ImportFormat.money(abs(movement.amount))), \(spokenCategory)\(meta)\(badge.map { ", \($0)" } ?? "")")
     }
 
-    private var tint: Color? { movement.category.map { Color(hexString: $0.color) } }
+    /// The category's color, else green in and red out; `nil` (grey) for money
+    /// that only changed accounts.
+    private var tint: Color? {
+        if let category = movement.category { return Color(hexString: category.color) }
+        if movement.amount > 0 { return Theme.green }
+        return movement.isTransfer ? nil : Theme.redText
+    }
 
     private var spokenCategory: String {
         guard let name = movement.category?.name, !meta.contains(name) else { return "" }
@@ -434,7 +441,7 @@ struct MovementRow: View {
 
     private func icon(_ isIncome: Bool) -> some View {
         Image(systemName: movement.category.map { CategorySymbol.name($0.icon) } ?? (isIncome ? "arrow.down.left" : "arrow.up.right"))
-            .foregroundStyle(tint ?? (isIncome ? Theme.green : Theme.tertiary))
+            .foregroundStyle(tint ?? Theme.tertiary)
     }
 
     private func amountText(_ isIncome: Bool) -> some View {
